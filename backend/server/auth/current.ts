@@ -3,19 +3,35 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role } from "@/generated/prisma/client";
-import { createSessionRecord, deleteSessionByToken, findSessionUser, SESSION_COOKIE, type SessionUser } from "./sessions";
+import { ADMIN_COOKIE, createSessionRecord, deleteSessionByToken, findSessionUser, SESSION_COOKIE, type SessionUser } from "./sessions";
 import { userAgent } from "@/server/request-info";
 import type { AppLocale } from "@/i18n/routing";
 
+type SessionKind = "site" | "admin";
+const cookieOf = (kind: SessionKind) => (kind === "admin" ? ADMIN_COOKIE : SESSION_COOKIE);
+
+/**
+ * The signed-in visitor of the public site. Admin accounts are never returned
+ * here: the admin works only inside the panel (see getAdminUser).
+ */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  return findSessionUser(token);
+  const user = await findSessionUser(token);
+  return user && user.role !== "ADMIN" ? user : null;
 });
 
-export async function startSession(userId: string) {
+/** The admin signed in to the panel, from the panel's own session cookie. */
+export const getAdminUser = cache(async (): Promise<SessionUser | null> => {
+  const token = (await cookies()).get(ADMIN_COOKIE)?.value;
+  if (!token) return null;
+  const user = await findSessionUser(token);
+  return user?.role === "ADMIN" ? user : null;
+});
+
+export async function startSession(userId: string, kind: SessionKind = "site") {
   const { token, expiresAt } = await createSessionRecord(userId, await userAgent());
-  (await cookies()).set(SESSION_COOKIE, token, {
+  (await cookies()).set(cookieOf(kind), token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -24,11 +40,11 @@ export async function startSession(userId: string) {
   });
 }
 
-export async function endSession() {
+export async function endSession(kind: SessionKind = "site") {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  const token = jar.get(cookieOf(kind))?.value;
   if (token) await deleteSessionByToken(token);
-  jar.delete(SESSION_COOKIE);
+  jar.delete(cookieOf(kind));
 }
 
 export async function currentSessionToken() {
@@ -59,9 +75,8 @@ export async function requireRole(locale: AppLocale, roles: Role[], next?: strin
 }
 
 export async function requireAdmin(): Promise<SessionUser> {
-  const user = await getCurrentUser();
+  const user = await getAdminUser();
   if (!user) redirect("/emlk-xyz/giris");
-  if (user.role !== "ADMIN") redirect("/emlk-xyz/giris?xeta=icaze");
   return user;
 }
 

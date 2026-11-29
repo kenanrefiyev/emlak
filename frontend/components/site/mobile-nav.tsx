@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { FilePlus2, Heart, LogOut, UserRound, X } from "lucide-react";
-import NextLink from "next/link";
 import { Link, usePathname } from "@/i18n/navigation";
 import { NavLinks } from "./nav-links";
 import { LanguageSwitcher } from "./language-switcher";
@@ -16,7 +15,7 @@ interface Props {
   countries: CountryChoice[];
   country: string;
   currency: CurrencyInfo;
-  user: { name: string; accountHref: string; isAdmin: boolean } | null;
+  user: { name: string; accountHref: string } | null;
   logout: () => Promise<void>;
 }
 
@@ -75,11 +74,6 @@ export function MobileNav({ links, countries, country, currency, user, logout }:
                   <Link href="/account/saved" className="btn btn-ghost w-full">
                     <Heart className="size-5" aria-hidden /> {t("saved")}
                   </Link>
-                  {user.isAdmin && (
-                    <NextLink href="/emlk-xyz" className="btn btn-ghost w-full">
-                      {t("adminPanel")}
-                    </NextLink>
-                  )}
                   <form action={logout}>
                     <button type="submit" className="btn btn-ghost w-full text-ink-2">
                       <LogOut className="size-5" aria-hidden /> {t("logout")}

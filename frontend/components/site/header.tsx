@@ -95,7 +95,7 @@ export async function SiteHeader({ locale }: { locale: AppLocale }) {
             countries={countries}
             country={market.code}
             currency={currency}
-            user={user ? { name: user.name, accountHref, isAdmin: user.role === "ADMIN" } : null}
+            user={user ? { name: user.name, accountHref } : null}
             logout={logoutAction.bind(null, locale)}
           />
         </div>

@@ -6,11 +6,11 @@ import { Link } from "@/i18n/navigation";
 import { ActionForm, Field, FormError, FormSuccess, SubmitButton, useFieldError } from "@/components/forms/action-form";
 import { forgotPasswordAction, loginAction, registerAction, resetPasswordAction } from "@/app/[locale]/(auth)/actions";
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, action = loginAction, showForgot = true }: { next?: string; action?: typeof loginAction; showForgot?: boolean }) {
   const t = useTranslations("auth");
   const locale = useLocale();
   return (
-    <ActionForm action={loginAction} className="space-y-5">
+    <ActionForm action={action} className="space-y-5">
       <input type="hidden" name="locale" value={locale} />
       {next && <input type="hidden" name="next" value={next} />}
       <FormError />
@@ -22,9 +22,11 @@ export function LoginForm({ next }: { next?: string }) {
       </Field>
       <div className="flex items-center justify-between gap-3">
         <SubmitButton>{t("submitLogin")}</SubmitButton>
-        <Link href="/forgot-password" className="text-sm font-semibold text-brand hover:underline">
-          {t("forgot")}
-        </Link>
+        {showForgot && (
+          <Link href="/forgot-password" className="text-sm font-semibold text-brand hover:underline">
+            {t("forgot")}
+          </Link>
+        )}
       </div>
     </ActionForm>
   );
