@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
-import { getCurrentUser } from "@/server/auth/current";
+import { getAdminUser, getCurrentUser } from "@/server/auth/current";
 import { getListingDetail, pickTranslation, similarListings, nearbyListings, universitiesNear } from "@/server/listings/queries";
 import { savedIdsFor } from "@/server/engagement";
 import { nameOf } from "@/lib/i18n-data";
@@ -51,7 +51,9 @@ type Props = { params: Promise<{ locale: AppLocale; id: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, id } = await params;
   const user = await getCurrentUser();
-  const data = await getListingDetail(id, user);
+  // Moderation preview: an admin signed in to the panel may open a non-public
+  // listing, while the page still treats them as an anonymous visitor.
+  const data = await getListingDetail(id, user ?? (await getAdminUser()));
   if (!data) return {};
   const { listing } = data;
   const tr = pickTranslation(listing.translations, locale);
@@ -85,7 +87,7 @@ export default async function ListingPage({ params }: Props) {
   const { locale, id } = await params;
   setRequestLocale(locale);
   const user = await getCurrentUser();
-  const data = await getListingDetail(id, user);
+  const data = await getListingDetail(id, user ?? (await getAdminUser()));
   if (!data) notFound();
   const { listing: l, isPublic, canManage } = data;
   const uniNear = l.university ? universityNearness(l, l.university) : null;

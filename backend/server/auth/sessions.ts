@@ -3,6 +3,11 @@ import { db } from "@/server/db";
 import { hashToken, newToken } from "./tokens";
 
 export const SESSION_COOKIE = "yuva_session";
+/**
+ * The admin panel has its own session. An admin is never "logged in" on the
+ * public site, and a public session never opens the panel.
+ */
+export const ADMIN_COOKIE = "yuva_admin";
 export const SESSION_DAYS = 30;
 
 export const sessionUserSelect = {

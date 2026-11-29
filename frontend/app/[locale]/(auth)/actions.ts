@@ -30,10 +30,10 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
   let destination: string;
   try {
     const user = await authenticate(formObject(formData), await clientIp());
+    // Admin accounts sign in only through the panel's own login page.
+    if (user.role === "ADMIN") throw new ServiceError("invalid_credentials");
     await startSession(user.id);
     destination = safeNext(str(formData, "next"), homeFor(user.role, locale));
-    // Admins land in the admin panel unless they were heading somewhere specific.
-    if (user.role === "ADMIN" && !str(formData, "next")) destination = "/emlk-xyz";
   } catch (err) {
     return failure(err);
   }

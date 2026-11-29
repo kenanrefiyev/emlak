@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentUser } from "@/server/auth/current";
+import { getAdminUser } from "@/server/auth/current";
 import { failure, str } from "@/server/action-utils";
 import { ServiceError, type ActionState } from "@/server/errors";
 import { formObject } from "@/lib/validation/helpers";
@@ -14,8 +14,8 @@ import { deleteReference, saveReference, savePackage, saveSettings, setSupportSt
 
 /** Every admin action re-checks the role on the server; hidden buttons are not a security boundary. */
 async function admin() {
-  const user = await getCurrentUser();
-  if (!user || user.role !== "ADMIN") throw new ServiceError("forbidden");
+  const user = await getAdminUser();
+  if (!user) throw new ServiceError("forbidden");
   return user;
 }
 
