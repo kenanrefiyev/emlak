@@ -46,6 +46,10 @@ model User {
   emailVerifiedAt DateTime?     @map("email_verified_at")
   preferredLocale Locale        @default(az) @map("preferred_locale")
   lastLoginAt     DateTime?     @map("last_login_at")
+  // Free listing publications this account has consumed (see server/billing).
+  // A counter, not a count of rows: deleting a listing does not hand a free
+  // slot back. Incremented atomically against the configured limit.
+  freeListingsUsed Int          @default(0) @map("free_listings_used")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
@@ -69,6 +73,8 @@ model User {
   savedRoommateAds SavedRoommateAd[]
   notifications    Notification[]
   featuredCreated  FeaturedListing[]
+  payments         Payment[]             @relation("PaymentPayer")
+  paymentsConfirmed Payment[]            @relation("PaymentConfirmer")
 
   @@index([role, status])
   @@map("users")
@@ -410,6 +416,22 @@ enum UtilitiesMode {
   NOT_INCLUDED
 }
 
+// How long a stay the listing offers. Long-term = monthly rent; short-term =
+// a fixed stay of `rentalDays` (1, 3 or 5) for one total price.
+enum RentalType {
+  LONG_TERM
+  SHORT_TERM
+}
+
+// How a listing's publication was paid for. null on a listing that has never
+// been submitted (nothing decided yet).
+enum ListingFeeStatus {
+  FREE // one of the account's free publications
+  PACKAGE // covered by the realtor's active subscription package
+  UNPAID // needs a paid publication; a PENDING Payment exists
+  PAID // publication fee confirmed
+}
+
 // Owner-reported, independent of moderation: a published listing can be
 // temporarily off or reserved without going back to review.
 enum ListingAvailability {
@@ -441,11 +463,18 @@ model Listing {
   rejectionReason String?        @map("rejection_reason")
   originalLocale Locale          @default(az) @map("original_locale")
   isDemo         Boolean         @default(false) @map("is_demo")
+  rentalType     RentalType      @default(LONG_TERM) @map("rental_type")
+  // Short-term only: the stay the price is for (1, 3 or 5 days).
+  rentalDays     Int?            @map("rental_days")
+  feeStatus      ListingFeeStatus? @map("fee_status")
 
   // Money: whole units of `currency`, language independent. Every amount on
   // the listing (rent, deposit, fixed commission, running costs) is in this
   // currency; display conversions never write back here.
   currency        String         @default("AZN") // ISO 4217
+  // The headline price: rent per month for a long-term listing, the total for
+  // the whole `rentalDays` stay for a short-term one. One column keeps price
+  // filters and sorting working across both.
   monthlyRent     Int            @map("monthly_rent")
   // For shared homes / rooms: price is per place (true) or for the whole unit.
   pricePerPlace   Boolean        @default(false) @map("price_per_place")
@@ -523,8 +552,10 @@ model Listing {
   featured     FeaturedListing[]
   events       ListingEvent[]
   roommateAds  RoommateAd[]
+  payments     Payment[]
 
   @@index([status, expiresAt, publishedAt])
+  @@index([rentalType, status])
   @@index([status, category, monthlyRent])
   @@index([districtId])
   @@index([neighborhoodId])
@@ -934,6 +965,7 @@ model Subscription {
 enum FeaturedSource {
   SUBSCRIPTION
   ADMIN
+  PAID // bought with a VIP Payment
 }
 
 model FeaturedListing {
@@ -945,11 +977,64 @@ model FeaturedListing {
   endsAt      DateTime       @map("ends_at")
   createdById String?        @map("created_by_id")
   createdBy   User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  // The VIP payment this period was bought with (source PAID).
+  paymentId   String?        @unique @map("payment_id")
+  payment     Payment?       @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   createdAt   DateTime       @default(now()) @map("created_at")
 
   @@index([listingId, endsAt])
   @@index([endsAt])
   @@map("featured_listings")
+}
+
+// ───────────────────────────── Payments ─────────────────────────────
+
+enum PaymentPurpose {
+  LISTING_FEE // publishing a listing beyond the free allowance
+  VIP // promoting a listing to VIP for `vipDays`
+}
+
+enum PaymentStatus {
+  PENDING // created, waiting for the money
+  PAID // confirmed: by the provider's verified callback or an admin
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+// One charge. Amount and VIP days are copied from the settings when the
+// payment is created, so later price changes never alter an open payment.
+// At most one PENDING payment per listing and purpose (partial unique index
+// in the migration).
+model Payment {
+  id            String         @id @default(cuid())
+  userId        String         @map("user_id")
+  user          User           @relation("PaymentPayer", fields: [userId], references: [id], onDelete: Cascade)
+  listingId     String?        @map("listing_id")
+  listing       Listing?       @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  purpose       PaymentPurpose
+  // Whole units of `currency`.
+  amount        Int
+  currency      String         @default("AZN")
+  status        PaymentStatus  @default(PENDING)
+  vipDays       Int?           @map("vip_days")
+  // "manual" = confirmed by an admin after an offline transfer; otherwise the
+  // online provider's name, with its transaction id in providerRef.
+  provider      String         @default("manual")
+  providerRef   String?        @unique @map("provider_ref")
+  note          String?
+  confirmedById String?        @map("confirmed_by_id")
+  confirmedBy   User?          @relation("PaymentConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  paidAt        DateTime?      @map("paid_at")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  featured FeaturedListing?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([listingId, purpose, status])
+  @@map("payments")
 }
 
 // ───────────────────────────── System ─────────────────────────────

@@ -40,6 +40,7 @@ export function HeroSearch({
   const c = useTranslations("common");
   const s = useTranslations("search");
   const e = useTranslations("enums");
+  const m = useTranslations("market");
   const locale = useLocale();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("rent");
@@ -120,6 +121,19 @@ export function HeroSearch({
               select("type", (["HAS_PLACE", "SEEKING_PARTNER"] as const).map((k) => ({ value: k.toLowerCase(), label: e(`roommateTypeShort.${k}`) })), c("all")),
             )}
           {tab === "family" && segment("rooms", t("searchRooms"), select("rooms", [1, 2, 3, 4].map((n) => ({ value: String(n), label: n === 4 ? s("rooms4") : String(n) }))))}
+          {tab !== "roommate" &&
+            segment(
+              "rental",
+              m("rental.label"),
+              select(
+                "rental",
+                [
+                  { value: "long", label: m("rental.LONG_TERM") },
+                  { value: "short", label: m("rental.SHORT_TERM") },
+                ],
+                m("rental.any"),
+              ),
+            )}
           {cities.length > 1 && segment("city", t("searchCity"), select("city", cities, c("any"), setCity))}
           {segment("district", t("searchArea"), select("district", inCity(districts)))}
           {tab !== "family" && segment("uni", t("searchUni"), select("uni", inCity(universities)))}

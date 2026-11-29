@@ -61,17 +61,18 @@ export default async function HomePage({ params, searchParams }: Props) {
     marketOverview(locale),
     popularCities(locale, market.code),
     universitiesWithCounts(locale, market.code),
-    // Featured (VIP) listings lead the grid unless a category pill is chosen.
-    activeCat ? Promise.resolve([]) : featuredListingCards(locale, GRID, "students", market.code),
+    // Live VIP listings of the market get their own section (any category or rental type).
+    featuredListingCards(locale, GRID, undefined, market.code),
   ]);
   const marketName = nameOf(market, locale);
   const [newest, shared, roommates] = await Promise.all([
-    listingCards(locale, { ...inMarket, id: { notIn: promoted.map((l) => l.id) }, category: activeCat ? activeCat : { in: [...SEGMENTS.students] } }, GRID - promoted.length),
+    listingCards(locale, { ...inMarket, id: { notIn: promoted.map((l) => l.id) }, category: activeCat ? activeCat : { in: [...SEGMENTS.students] } }, GRID),
     listingCards(locale, { ...inMarket, category: "SHARED_APARTMENT" }, 3),
     roommateCards(locale, roommateInCountry(market.code), 6),
   ]);
-  const featured = [...promoted, ...newest];
-  const saved = await savedIdsFor(user?.id, [...featured, ...shared.filter((s) => !featured.some((f) => f.id === s.id))].map((l) => l.id));
+  const featured = newest;
+  const saved = await savedIdsFor(user?.id, [...new Set([...promoted, ...featured, ...shared].map((l) => l.id))]);
+  const m = await getTranslations({ locale, namespace: "market" });
   const cards = (list: typeof featured, priority = false) => (
     <ul className="grid gap-[30px] sm:grid-cols-2 lg:grid-cols-3">
       {list.map((l, i) => (
@@ -152,7 +153,26 @@ export default async function HomePage({ params, searchParams }: Props) {
         </section>
       )}
 
-      {/* Featured student accommodation: featured (VIP) first, then the newest, with category pills */}
+      {/* VIP — promoted listings on a warm band, so paid placement reads as its own shelf */}
+      {promoted.length > 0 && (
+        <section className="border-y border-vip/20 bg-vip-soft/60 section-y" aria-labelledby="vip-h">
+          <div className="shell">
+            <SectionHead id="vip-h" subtitle={m("vip.homeSubtitle")} title={m("vip.homeTitle")} lead={m("vip.homeLead")} />
+            {cards(promoted, true)}
+            <div className="mt-12 flex flex-wrap justify-center gap-3">
+              <Link href="/students" className="btn btn-dark">
+                {t("viewAll")}
+                <ArrowRight className="size-4" aria-hidden />
+              </Link>
+              <Link href="/students?rental=short" className="btn btn-outline">
+                {m("rental.SHORT_TERM")}
+              </Link>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Newest student accommodation, with category pills */}
       <section className="shell section-y" aria-labelledby="recent-h">
         <SectionHead id="recent-h" subtitle={t("recentSubtitle")} title={t("recentTitle")} />
         <ul className="mb-10 flex flex-wrap justify-center gap-2.5" aria-label={t("searchType")}>

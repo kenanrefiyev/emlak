@@ -7,13 +7,14 @@ import { adminLogoutAction } from "../session-actions";
 
 export default async function AdminPanelLayout({ children }: { children: React.ReactNode }) {
   const admin = await requireAdmin();
-  const [listings, roommates, reports, verifications, subs, support] = await Promise.all([
+  const [listings, roommates, reports, verifications, subs, support, payments] = await Promise.all([
     db.listing.count({ where: { status: "PENDING_REVIEW" } }),
     db.roommateAd.count({ where: { status: "PENDING_REVIEW" } }),
     db.report.count({ where: { status: "OPEN" } }),
     db.verificationRequest.count({ where: { status: "PENDING" } }),
     db.subscription.count({ where: { status: "REQUESTED" } }),
     db.supportMessage.count({ where: { status: "OPEN" } }),
+    db.payment.count({ where: { status: "PENDING" } }),
   ]);
   const items = [
     { href: "/emlk-xyz", label: "İdarəetmə paneli" },
@@ -27,6 +28,7 @@ export default async function AdminPanelLayout({ children }: { children: React.R
     { href: "/emlk-xyz/erazilar", label: "Ərazilər" },
     { href: "/emlk-xyz/metro", label: "Metro stansiyaları" },
     { href: "/emlk-xyz/universitetler", label: "Universitetlər" },
+    { href: "/emlk-xyz/odenisler", label: "Ödənişlər", badge: payments },
     { href: "/emlk-xyz/abunelikler", label: "Abunəliklər", badge: subs },
     { href: "/emlk-xyz/vip", label: "VIP elanlar" },
     { href: "/emlk-xyz/statistika", label: "Statistika" },

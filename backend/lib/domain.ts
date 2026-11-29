@@ -72,3 +72,21 @@ export type Availability = (typeof AVAILABILITY)[number];
 export const CONFIRM_STALE_DAYS = 14;
 
 export const NOISE = ["QUIET", "MODERATE", "LIVELY"] as const;
+
+/** Long-term (monthly rent) or short-term (a fixed stay for one total price). */
+export const RENTAL_TYPES = ["LONG_TERM", "SHORT_TERM"] as const;
+export type RentalType = (typeof RENTAL_TYPES)[number];
+/** Stays a short-term listing can be priced for. */
+export const SHORT_TERM_DAYS = [1, 3, 5] as const;
+export type ShortTermDays = (typeof SHORT_TERM_DAYS)[number];
+/** Price bounds for a short-term stay, in manat-sized units (scaled per currency like PRICE_MIN). */
+export const SHORT_PRICE_MIN = 5;
+export const SHORT_PRICE_MAX = 5000;
+
+/** Who published a listing, as visitors filter by it. AGENT = realtor; OWNER = any private person. */
+export const PUBLISHER_TYPES = ["AGENT", "OWNER"] as const;
+export type PublisherType = (typeof PUBLISHER_TYPES)[number];
+export const publisherTypeOf = (role: string): PublisherType => (role === "AGENT" ? "AGENT" : "OWNER");
+
+export const PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED", "CANCELLED", "REFUNDED"] as const;
+export const PAYMENT_PURPOSES = ["LISTING_FEE", "VIP"] as const;

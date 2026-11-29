@@ -4,8 +4,11 @@ import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { requireUser } from "@/server/auth/current";
 import { db } from "@/server/db";
-import { listingQuota } from "@/server/listings/service";
+import { listingQuota, quotaCountWhere } from "@/server/listings/service";
 import { activeSubscription, featuredSlotsUsed } from "@/server/agents";
+import { getSettings } from "@/server/settings";
+import { allowanceOf } from "@/server/billing";
+import { RENTAL_TYPES } from "@/lib/domain";
 import { LISTING_SORT_KEYS, OWNER_STATUSES, dashboardKind, ownerListings, parseListingFilter } from "@/server/dashboard";
 import { LISTING_CATEGORIES } from "@/lib/domain";
 import { nameOf } from "@/lib/i18n-data";
@@ -23,20 +26,23 @@ export default async function DashboardListings({ params, searchParams }: Props)
   const user = await requireUser(locale);
   const kind = dashboardKind(user.role);
   const f = parseListingFilter(await searchParams);
-  const [t, cat, data, quota, used, sub, slotsUsed] = await Promise.all([
+  const [t, cat, data, quota, used, sub, slotsUsed, m, settings, allowance] = await Promise.all([
     getTranslations({ locale, namespace: "dashboard" }),
     getTranslations({ locale, namespace: "categories" }),
     ownerListings(user.id, locale, f),
     listingQuota(user),
-    db.listing.count({ where: { ownerId: user.id, status: { in: ["PENDING_REVIEW", "PUBLISHED"] } } }),
+    db.listing.count({ where: quotaCountWhere(user.id) }),
     kind === "realtor" ? activeSubscription(user.id) : Promise.resolve(null),
     kind === "realtor" ? featuredSlotsUsed(user.id) : Promise.resolve(0),
+    getTranslations({ locale, namespace: "market" }),
+    getSettings(),
+    allowanceOf(user),
   ]);
   const canFeature = Boolean(sub && slotsUsed < sub.package.featuredSlots);
 
   const query = (over: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams();
-    const merged = { q: f.q, status: f.status, category: f.category, sort: f.sort, view: f.view, ...over };
+    const merged = { q: f.q, status: f.status, category: f.category, rental: f.rental, sort: f.sort, view: f.view, ...over };
     for (const [k, v] of Object.entries(merged)) {
       if (v === undefined || v === "" || (k === "status" && v === "ALL") || (k === "sort" && v === "updated") || (k === "view" && v === "cards") || (k === "page" && String(v) === "1")) continue;
       q.set(k, String(v));
@@ -47,14 +53,24 @@ export default async function DashboardListings({ params, searchParams }: Props)
     const q = query({ page: undefined, ...over });
     return q ? `/dashboard/listings?${q}` : "/dashboard/listings";
   };
-  const filtered = Boolean(f.q || f.category || f.status !== "ALL");
+  const filtered = Boolean(f.q || f.category || f.rental || f.status !== "ALL");
 
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="t-h2">{kind === "realtor" ? t("nav.portfolio") : t("nav.listings")}</h1>
-          <p className="mt-1 text-sm text-ink-2">{t("quota", { used, limit: Number.isFinite(quota) ? quota : "∞" })}</p>
+          <p className="mt-1 text-sm text-ink-2">
+            {t("quota", { used, limit: Number.isFinite(quota) ? quota : "∞" })}
+            {user.role !== "ADMIN" && (
+              <>
+                {" · "}
+                <Link href="/dashboard/subscription" className="font-semibold text-brand hover:underline">
+                  {allowance.remaining > 0 ? m("limits.freeLeft", { count: allowance.remaining }) : m("limits.feeValue", { fee: allowance.fee })}
+                </Link>
+              </>
+            )}
+          </p>
         </div>
         <Link href="/dashboard/listings/new" className="btn btn-primary btn-sm">
           <Plus className="size-4" aria-hidden />
@@ -76,8 +92,22 @@ export default async function DashboardListings({ params, searchParams }: Props)
         ))}
       </nav>
 
+      <nav aria-label={m("rental.label")} className="mt-3 flex flex-wrap gap-1.5">
+        {([undefined, ...RENTAL_TYPES] as const).map((r) => (
+          <Link
+            key={r ?? "all"}
+            href={href({ rental: r })}
+            aria-current={f.rental === r ? "page" : undefined}
+            className="chip !min-h-9 shrink-0 text-sm hover:bg-brand-soft aria-[current=page]:bg-ink aria-[current=page]:text-white"
+          >
+            {r ? m(`rental.${r}`) : m("rental.any")}
+          </Link>
+        ))}
+      </nav>
+
       <form method="get" className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end" role="search">
         {f.status !== "ALL" && <input type="hidden" name="status" value={f.status} />}
+        {f.rental && <input type="hidden" name="rental" value={f.rental} />}
         {f.view !== "cards" && <input type="hidden" name="view" value={f.view} />}
         <label className="relative block">
           <span className="sr-only">{t("filters.search")}</span>
@@ -153,13 +183,14 @@ export default async function DashboardListings({ params, searchParams }: Props)
           view={f.view}
           bulk
           canFeature={canFeature}
+          vip={settings.vipEnabled && user.role !== "ADMIN" ? { price: settings.vipPriceAzn, days: settings.vipDays } : null}
           items={data.items.map((l) => ({
             id: l.id,
             title: l.title,
             category: cat(l.category),
             status: l.status,
             // The owner's own price, never converted.
-            price: formatMoney(l.monthlyRent, l.currency, locale),
+            price: `${formatMoney(l.monthlyRent, l.currency, locale)}${l.rentalType === "SHORT_TERM" && l.rentalDays ? m("rental.perStay", { count: l.rentalDays }) : ""}`,
             area: [l.neighborhood ? nameOf(l.neighborhood, locale) : null, nameOf(l.district, locale)].filter(Boolean).join(", "),
             image: l.image,
             imageCount: l.imageCount,
@@ -174,6 +205,10 @@ export default async function DashboardListings({ params, searchParams }: Props)
             availability: l.availability,
             confirmedLabel: l.availabilityConfirmedAt ? formatDate(l.availabilityConfirmedAt, locale) : null,
             needsConfirmation: l.needsConfirmation,
+            rentalLabel: l.rentalType === "SHORT_TERM" && l.rentalDays ? `${m("rental.shortShort")} · ${m("rental.days", { count: l.rentalDays })}` : null,
+            vipUntilLabel: l.featuredUntil ? formatDate(l.featuredUntil, locale) : null,
+            pendingFeeId: l.pendingFee?.id ?? null,
+            pendingVipId: l.pendingVip?.id ?? null,
           }))}
         />
       )}

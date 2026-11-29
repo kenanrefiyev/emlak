@@ -9,6 +9,7 @@ import { adminSetListingStatus, deleteListing, moderateListing, setListingVerifi
 import { deleteRoommateAd, moderateRoommateAd } from "@/server/roommates/service";
 import { adminFeatureListing, adminSetSubscription, endFeatured, reviewVerification, revokeAgentVerification } from "@/server/agents";
 import { resolveReport } from "@/server/engagement";
+import { adminSetPaymentStatus, markPaymentPaid } from "@/server/billing";
 import { deleteReference, saveReference, savePackage, saveSettings, setSupportStatus, setUserRole, setUserSuspended, type LocationKind } from "@/server/admin";
 
 /** Every admin action re-checks the role on the server; hidden buttons are not a security boundary. */
@@ -142,6 +143,22 @@ export async function referenceAction(_p: ActionState, fd: FormData): Promise<Ac
 export async function settingsAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   try {
     await saveSettings(await admin(), formObject(fd));
+    return done("/emlk-xyz");
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+/** Payment confirmation is an admin's statement that the money arrived; it is audited. */
+export async function paymentAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const a = await admin();
+    const op = str(fd, "op");
+    const id = str(fd, "id");
+    if (op === "paid") await markPaymentPaid(id, { adminId: a.id, note: str(fd, "reason") });
+    else if (op === "failed" || op === "cancelled" || op === "refunded")
+      await adminSetPaymentStatus(a, id, op === "failed" ? "FAILED" : op === "cancelled" ? "CANCELLED" : "REFUNDED", str(fd, "reason"));
+    else throw new ServiceError("validation");
     return done("/emlk-xyz");
   } catch (err) {
     return failure(err);

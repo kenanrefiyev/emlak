@@ -31,6 +31,10 @@
   --color-pending: #f07b3f;
   --color-danger: #c42b1c;
   --color-danger-soft: #fdecea;
+  /* VIP: a muted brass, used only for paid promotion so it never reads as a status colour. */
+  --color-vip: #a8782a;
+  --color-vip-strong: #8a5f1c;
+  --color-vip-soft: #fbf5ea;
 
   --font-sans: var(--font-onest), "Segoe UI", system-ui, sans-serif;
   --font-display: var(--font-onest), "Segoe UI", system-ui, sans-serif;
@@ -334,6 +338,13 @@ textarea.field {
   color: #fff;
   background: rgb(0 0 0 / 0.3);
   backdrop-filter: blur(2px);
+}
+
+/* VIP flag on a card photo: solid brass with a hairline highlight. */
+@utility flag-vip {
+  background: linear-gradient(180deg, #b98a35, var(--color-vip-strong));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
+  backdrop-filter: none;
 }
 
 select.field {

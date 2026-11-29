@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
-import { AlertCircle, Check, CheckCircle2, ChevronLeft, ChevronRight, ImageOff, Lock, MapPin, ShieldCheck } from "lucide-react";
+import { AlertCircle, CalendarClock, CalendarRange, Check, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Gift, ImageOff, Lock, MapPin, ShieldCheck } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { ActionForm, CheckboxField, Field, FormError, SubmitButton, useFormState } from "@/components/forms/action-form";
 import { PhotoManager } from "@/components/listings/photo-manager";
@@ -21,7 +21,11 @@ import {
   HEATING,
   LISTING_CATEGORIES,
   PROPERTY_TYPES,
+  RENTAL_TYPES,
   SHARED_CATEGORIES,
+  SHORT_PRICE_MAX,
+  SHORT_PRICE_MIN,
+  SHORT_TERM_DAYS,
   UTILITIES,
   WHOLE_UNIT_CATEGORIES,
   type ListingCategory,
@@ -32,10 +36,13 @@ import { GroupedOptions } from "@/components/forms/grouped-options";
 import { locales, type AppLocale } from "@/i18n/routing";
 import { amountScale, currencySymbol, formatMoney } from "@/lib/money";
 import type { ActionState } from "@/server/errors";
+import type { PublicationQuote } from "@/server/billing";
 
 export interface WizardValues {
   category: ListingCategory;
   propertyType: string;
+  rentalType: string;
+  rentalDays: number | null;
   title: string;
   description: string;
   paymentTerms: string;
@@ -96,6 +103,8 @@ const FORM_STEPS: StepKey[] = ["basics", "location", "details", "conditions", "c
 /** Which step owns a server-side field error. */
 const FIELD_STEP: Record<string, StepKey> = {
   category: "basics",
+  rentalType: "basics",
+  rentalDays: "basics",
   propertyType: "basics",
   title: "basics",
   description: "basics",
@@ -205,6 +214,7 @@ export function ListingWizard({
   currencies,
   countries,
   defaultCountry,
+  feeQuote,
 }: {
   listingId?: string;
   values: WizardValues;
@@ -224,6 +234,8 @@ export function ListingWizard({
   countries: { code: string; name: string; currency: string; latitude: number | null; longitude: number | null }[];
   /** Country preselected for a new listing (the visitor's market). */
   defaultCountry: string;
+  /** What submitting will cost (computed on the server; the server decides again on submit). */
+  feeQuote?: PublicationQuote;
 }) {
   const t = useTranslations("dashboard.wizard");
   const lf = useTranslations("listingForm");
@@ -233,6 +245,7 @@ export function ListingWizard({
   const c = useTranslations("common");
   const d = useTranslations("dashboard");
   const langs = useTranslations("common.languageNames");
+  const mk = useTranslations("market");
   const locale = useLocale();
   const router = useRouter();
   const formId = "listing-wizard";
@@ -240,6 +253,10 @@ export function ListingWizard({
 
   const [step, setStep] = useState<StepKey>(initialStep);
   const [category, setCategory] = useState<ListingCategory>(values.category);
+  const [rental, setRental] = useState(values.rentalType === "SHORT_TERM" ? "SHORT_TERM" : "LONG_TERM");
+  const [days, setDays] = useState<number>(values.rentalDays ?? 1);
+  const [priceInput, setPriceInput] = useState(values.monthlyRent === "" ? "" : String(values.monthlyRent));
+  const short = rental === "SHORT_TERM";
   const [district, setDistrict] = useState(values.districtId);
   const [neighborhood, setNeighborhood] = useState(values.neighborhoodId ?? "");
   const [metro, setMetro] = useState(values.metroStationId ?? "");
@@ -327,6 +344,9 @@ export function ListingWizard({
     }
     const str = (k: string) => (typeof saved![k] === "string" ? (saved![k] as string) : "");
     if (str("category")) setCategory(str("category") as ListingCategory);
+    if (str("rentalType")) setRental(str("rentalType"));
+    if (str("rentalDays")) setDays(Number(str("rentalDays")) || 1);
+    if (str("monthlyRent")) setPriceInput(str("monthlyRent"));
     if (str("country")) setCountry(str("country"));
     setCity(str("city"));
     setDistrict(str("districtId"));
@@ -386,7 +406,8 @@ export function ListingWizard({
     if (s === "basics") {
       if (v("title").length < 10) miss.push(lf("title"));
       if (v("description").length < 40) miss.push(lf("description"));
-      if (!v("monthlyRent") || num("monthlyRent") < 30 * scale || num("monthlyRent") > 20000 * scale) miss.push(lf("monthlyRent", sym));
+      const [lo, hi] = short ? [SHORT_PRICE_MIN, SHORT_PRICE_MAX] : [30, 20000];
+      if (!v("monthlyRent") || num("monthlyRent") < lo * scale || num("monthlyRent") > hi * scale) miss.push(short ? mk("wizard.stayPrice", sym) : lf("monthlyRent", sym));
     }
     if (s === "location" && !v("districtId")) miss.push(lf("district"));
     if (s === "details") {
@@ -396,7 +417,7 @@ export function ListingWizard({
     }
     if (s === "conditions") {
       if (!v("availableFrom")) miss.push(lf("availableFrom"));
-      if (!v("minDurationMonths")) miss.push(lf("minDurationMonths"));
+      if (!short && !v("minDurationMonths")) miss.push(lf("minDurationMonths"));
       if (v("commissionType") !== "NONE" && !v("commissionValue")) miss.push(lf("commissionValue"));
     }
     if (s === "contact" && (v("contactPreference") !== "IN_APP" || fd.get("contactWhatsapp")) && !v("contactPhone")) miss.push(t("contactPhone"));
@@ -578,6 +599,29 @@ export function ListingWizard({
           {/* 1 — basics */}
           <div {...panel("basics")} className="space-y-8">
             <fieldset>
+              <legend className="label">{mk("rental.label")}</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {RENTAL_TYPES.map((k) => {
+                  const Icon = k === "SHORT_TERM" ? CalendarClock : CalendarRange;
+                  return (
+                    <label
+                      key={k}
+                      className="flex cursor-pointer items-start gap-3.5 rounded-2xl border border-line-strong p-4 transition-colors hover:border-ink has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand"
+                    >
+                      <input type="radio" name="rentalType" value={k} checked={rental === k} onChange={() => setRental(k)} className="sr-only" />
+                      <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${rental === k ? "bg-brand text-white" : "bg-mist text-ink-2"}`}>
+                        <Icon className="size-5" aria-hidden />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block font-semibold">{mk(`rental.${k}`)}</span>
+                        <span className="mt-0.5 block text-sm text-ink-2">{k === "SHORT_TERM" ? mk("wizard.shortHint") : mk("wizard.longHint")}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <fieldset>
               <legend className="label">{t("arrangement")}</legend>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {LISTING_CATEGORIES.map((k) => (
@@ -608,8 +652,34 @@ export function ListingWizard({
             <Field name="description" label={lf("description")} hint={lf("descriptionHint")} required>
               {(p) => <textarea {...p} defaultValue={values.description} rows={7} maxLength={5000} className="field" />}
             </Field>
+            {short && (
+              <fieldset>
+                <legend className="label">{mk("wizard.daysLabel")}</legend>
+                <div className="flex flex-wrap gap-2">
+                  {SHORT_TERM_DAYS.map((d) => (
+                    <label key={d} className="chip min-w-24 cursor-pointer justify-center !border-line-strong has-[:checked]:!border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand">
+                      <input type="radio" name="rentalDays" value={d} checked={days === d} onChange={() => setDays(d)} className="sr-only" />
+                      {mk("rental.days", { count: d })}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <div className={grid}>
-              {num("monthlyRent", t("monthlyRentAzn", sym), { min: 30 * scale, max: 20000 * scale, required: true })}
+              <Field name="monthlyRent" label={short ? mk("wizard.stayPrice", sym) : mk("wizard.monthly", sym)} hint={short ? mk("wizard.stayPriceHint") : undefined} required>
+                {(p) => (
+                  <input
+                    {...p}
+                    type="number"
+                    inputMode="numeric"
+                    min={(short ? SHORT_PRICE_MIN : 30) * scale}
+                    max={(short ? SHORT_PRICE_MAX : 20000) * scale}
+                    value={priceInput}
+                    onChange={(ev) => setPriceInput(ev.target.value)}
+                    className="field"
+                  />
+                )}
+              </Field>
               <Field name="currency" label={t("currency")} hint={t("currencyHint")} required>
                 {(p) => (
                   <select
@@ -640,6 +710,15 @@ export function ListingWizard({
                   </select>
                 )}
               </Field>
+              {short && (
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-mist px-4 py-3 sm:col-span-2" aria-live="polite">
+                  <CalendarClock className="size-5 shrink-0 text-brand" aria-hidden />
+                  <span className="text-sm text-ink-2">{mk("rental.SHORT_TERM")}</span>
+                  <strong className="t-price ml-auto text-lg">
+                    {mk("wizard.summary", { count: days, price: priceInput ? formatMoney(Number(priceInput), currency, locale as AppLocale) : "—" })}
+                  </strong>
+                </p>
+              )}
               {category === "SHARED_APARTMENT" && (
                 <div className="sm:col-span-2">
                   <CheckboxField name="pricePerPlace" label={lf("pricePerPlace")} hint={lf("pricePerPlaceHint")} defaultChecked={values.pricePerPlace} />
@@ -824,7 +903,8 @@ export function ListingWizard({
               )}
             </Field>
             {commission !== "NONE" ? num("commissionValue", lf("commissionValue"), { min: 0, max: commission === "PERCENT" ? 100 : 50000 * scale, required: true }) : <span className="hidden sm:block" />}
-            <fieldset className="grid gap-5 rounded-xl bg-mist p-4 sm:col-span-2 sm:grid-cols-2">
+            {short && <p className="rounded-xl bg-mist px-4 py-3 text-sm text-ink-2 sm:col-span-2">{mk("wizard.shortCostsNote")}</p>}
+            <fieldset hidden={short} className="grid gap-5 rounded-xl bg-mist p-4 sm:col-span-2 sm:grid-cols-2">
               <legend className="sr-only">{t("costsTitle")}</legend>
               <div className="sm:col-span-2">
                 <p className="font-semibold">{t("costsTitle")}</p>
@@ -841,7 +921,7 @@ export function ListingWizard({
             <Field name="availableFrom" label={t("moveIn")} required>
               {(p) => <input {...p} type="date" defaultValue={values.availableFrom} className="field" />}
             </Field>
-            {num("minDurationMonths", lf("minDurationMonths"), { min: 1, max: 36, required: true })}
+            {short ? <input type="hidden" name="minDurationMonths" value="1" /> : num("minDurationMonths", lf("minDurationMonths"), { min: 1, max: 36, required: true })}
             <Field name="paymentTerms" label={lf("paymentTerms")} hint={lf("paymentTermsHint")} className="sm:col-span-2">
               {(p) => <input {...p} defaultValue={values.paymentTerms} maxLength={500} className="field" />}
             </Field>
@@ -951,8 +1031,10 @@ export function ListingWizard({
                 {[label(snap.metroStationId ?? ""), label(snap.neighborhoodId ?? ""), label(snap.districtId ?? "")].filter(Boolean).join(", ") || "—"}
               </p>
               <p className="t-price mt-3 text-2xl">
-                {formatMoney(Number(snap.monthlyRent || values.monthlyRent || 0), currency, locale as AppLocale)} <span className="text-base font-normal text-ink-2">{c("perMonth")}</span>
+                {formatMoney(Number(snap.monthlyRent || values.monthlyRent || 0), currency, locale as AppLocale)}{" "}
+                <span className="text-base font-normal text-ink-2">{short ? mk("rental.perStay", { count: days }) : c("perMonth")}</span>
               </p>
+              <p className="mt-1 text-sm font-medium text-ink-2">{mk(`rental.${short ? "SHORT_TERM" : "LONG_TERM"}`)}</p>
               <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                 {[
                   [lf("rooms"), snap.rooms],
@@ -982,7 +1064,7 @@ export function ListingWizard({
                 [t("check.title"), (snap.title ?? values.title).length >= 10],
                 [t("check.description"), (snap.description ?? values.description).length >= 40],
                 [t("check.location"), Boolean(snap.districtId ?? values.districtId)],
-                [t("check.price"), Number(snap.monthlyRent ?? values.monthlyRent) >= 30],
+                [t("check.price"), Number(snap.monthlyRent ?? values.monthlyRent) >= (short ? SHORT_PRICE_MIN : 30)],
                 [t("check.photos"), photoCount > 0],
                 [t("check.photosGood"), photoCount >= 4],
               ].map(([k, ok], i) => (
@@ -999,15 +1081,21 @@ export function ListingWizard({
               <>
                 <h3 className="t-h3">{lf("submitTitle")}</h3>
                 <p className="mt-2 text-ink-2">{lf("submitLead", { days: ttlDays })}</p>
+                {feeQuote && <FeeNotice quote={feeQuote} />}
                 {photoCount === 0 && <p className="mt-2 text-sm font-medium text-warn">{lf("needsPhoto")}</p>}
                 <div className="mt-4 flex flex-wrap gap-2">
                   <OpButton
                     action={listingOpAction}
                     id={listingId}
                     op="submit"
-                    label={lf("submit")}
+                    label={feeQuote?.kind === "fee" ? mk("fee.submitAndPay", { amount: feeQuote.amount }) : lf("submit")}
                     variant="primary"
-                    onDone={(s) => s.status === "ok" && router.push("/dashboard/listings?status=PENDING_REVIEW&submitted=1")}
+                    onDone={(st) => {
+                      if (st.status !== "ok") return;
+                      const paymentId = (st.data as { paymentId?: string } | undefined)?.paymentId;
+                      // Beyond the free allowance the server opened a payment: continue there.
+                      router.push(paymentId ? `/dashboard/payments/${paymentId}` : "/dashboard/listings?status=PENDING_REVIEW&submitted=1");
+                    }}
                   />
                   <Link href="/dashboard/listings?status=DRAFT" className="btn btn-outline btn-sm">
                     {t("keepDraft")}
@@ -1042,6 +1130,34 @@ export function ListingWizard({
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+/** Explains the publication fee before the owner submits (and before any redirect to payment). */
+function FeeNotice({ quote }: { quote: PublicationQuote }) {
+  const mk = useTranslations("market");
+  if (quote.kind === "exempt") return null;
+  const paid = quote.kind === "fee";
+  const title =
+    quote.kind === "fee" ? mk("fee.paidTitle") : quote.kind === "package" ? mk("fee.packageTitle") : quote.kind === "settled" ? mk("fee.settledTitle") : mk("fee.freeTitle");
+  const body =
+    quote.kind === "fee"
+      ? mk("fee.paidBody", { limit: quote.limit, amount: quote.amount })
+      : quote.kind === "package"
+        ? mk("fee.packageBody")
+        : quote.kind === "settled"
+          ? mk("fee.settledBody")
+          : mk("fee.freeBody", { limit: quote.limit, left: Math.max(0, quote.remaining - 1) });
+  return (
+    <div className={`mt-4 flex gap-3 rounded-xl border px-4 py-3.5 ${paid ? "border-vip/40 bg-vip-soft" : "border-line bg-paper"}`}>
+      <span className={`grid size-9 shrink-0 place-items-center rounded-full ${paid ? "bg-vip text-white" : "bg-ok-soft text-ok"}`} aria-hidden>
+        {paid ? <CreditCard className="size-4" /> : <Gift className="size-4" />}
+      </span>
+      <div className="min-w-0 text-sm">
+        <p className="font-semibold text-ink">{title}</p>
+        <p className="mt-0.5 leading-relaxed text-ink-2">{body}</p>
+      </div>
     </div>
   );
 }

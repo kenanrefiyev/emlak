@@ -137,7 +137,9 @@ export async function listingOpAction(_prev: ActionState, formData: FormData): P
     const result = await fn(user, str(formData, "id"));
     revalidatePath("/[locale]/account/listings", "page");
     revalidatePath("/[locale]/dashboard", "layout");
-    return { status: "ok", data: { op, requeued: Boolean(result && "requeued" in result && result.requeued) } };
+    // Beyond the free allowance the listing waits for a payment; the client goes to its page.
+    const paymentId = result && typeof result === "object" && "paymentRequired" in result && result.paymentRequired ? result.paymentId : undefined;
+    return { status: "ok", data: { op, requeued: Boolean(result && "requeued" in result && result.requeued), ...(paymentId ? { paymentId } : {}) } };
   } catch (err) {
     return failure(err);
   }

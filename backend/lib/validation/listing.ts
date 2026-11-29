@@ -9,6 +9,10 @@ import {
   PROPERTY_TYPES,
   PRICE_MAX,
   PRICE_MIN,
+  RENTAL_TYPES,
+  SHORT_PRICE_MAX,
+  SHORT_PRICE_MIN,
+  SHORT_TERM_DAYS,
   SHARED_CATEGORIES,
   UTILITIES,
   WHOLE_UNIT_CATEGORIES,
@@ -35,13 +39,20 @@ export const listingInputSchema = z
   .object({
     category: choice(LISTING_CATEGORIES),
     propertyType: choice(PROPERTY_TYPES).default("APARTMENT"),
+    rentalType: choice(RENTAL_TYPES).default("LONG_TERM"),
+    // Short-term only: the stay `monthlyRent` is the total price for.
+    rentalDays: z.preprocess(
+      (v) => (v === "" || v == null ? undefined : Number(v)),
+      z.number({ error: V.choice }).refine((n) => (SHORT_TERM_DAYS as readonly number[]).includes(n), { error: V.choice }).optional(),
+    ),
     title: requiredText(10, 120),
     description: requiredText(40, 5000),
     paymentTerms: optionalText(500),
     originalLocale: z.enum(["az", "tr", "ru", "en"]).default("az"),
     // ISO 4217; that it is a currency of an active market is checked by the service.
     currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, { error: V.choice }).default("AZN"),
-    monthlyRent: requiredInt(PRICE_MIN, PRICE_MAX * MAX_AMOUNT_SCALE),
+    // Monthly rent, or the total for the stay on a short-term listing; bounds per type below.
+    monthlyRent: requiredInt(Math.min(PRICE_MIN, SHORT_PRICE_MIN), PRICE_MAX * MAX_AMOUNT_SCALE),
     pricePerPlace: checkbox,
     deposit: wide(MONEY_MAX.deposit),
     commissionType: choice(COMMISSION_TYPES).default("NONE"),
@@ -89,8 +100,11 @@ export const listingInputSchema = z
   })
   .superRefine((v, ctx) => {
     const scale = amountScale(v.currency);
-    if (v.monthlyRent < PRICE_MIN * scale) ctx.addIssue({ code: "custom", path: ["monthlyRent"], message: V.min });
-    if (v.monthlyRent > PRICE_MAX * scale) ctx.addIssue({ code: "custom", path: ["monthlyRent"], message: V.max });
+    const short = v.rentalType === "SHORT_TERM";
+    if (short && v.rentalDays === undefined) ctx.addIssue({ code: "custom", path: ["rentalDays"], message: V.required });
+    const [lo, hi] = short ? [SHORT_PRICE_MIN, SHORT_PRICE_MAX] : [PRICE_MIN, PRICE_MAX];
+    if (v.monthlyRent < lo * scale) ctx.addIssue({ code: "custom", path: ["monthlyRent"], message: V.min });
+    if (v.monthlyRent > hi * scale) ctx.addIssue({ code: "custom", path: ["monthlyRent"], message: V.max });
     for (const [field, max] of Object.entries(MONEY_MAX) as [keyof typeof MONEY_MAX, number][]) {
       // A percentage commission has its own 0–100 rule below.
       if (field === "commissionValue" && v.commissionType === "PERCENT") continue;
@@ -118,9 +132,13 @@ export type ListingInput = z.infer<typeof listingInputSchema>;
 /** Returns DB-ready values with category-irrelevant fields cleared. */
 export function normalizeListingInput(v: ListingInput) {
   const shared = SHARED_CATEGORIES.includes(v.category);
+  // A short stay has one all-in price: monthly running costs and a minimum term do not apply.
+  const short = v.rentalType === "SHORT_TERM";
   return {
     category: v.category,
     propertyType: v.propertyType,
+    rentalType: v.rentalType,
+    rentalDays: short ? (v.rentalDays ?? null) : null,
     originalLocale: v.originalLocale,
     currency: v.currency,
     monthlyRent: v.monthlyRent,
@@ -129,11 +147,11 @@ export function normalizeListingInput(v: ListingInput) {
     commissionType: v.commissionType,
     commissionValue: v.commissionType === "NONE" ? null : (v.commissionValue ?? null),
     // Included utilities cost nothing extra; a separate amount would contradict that.
-    utilitiesCost: v.utilities === "INCLUDED" ? null : (v.utilitiesCost ?? null),
-    internetCost: v.internetCost ?? null,
-    otherCosts: v.otherCosts ?? null,
-    otherCostsNote: v.otherCosts ? (v.otherCostsNote ?? null) : null,
-    costSharers: v.costSharers ?? null,
+    utilitiesCost: short || v.utilities === "INCLUDED" ? null : (v.utilitiesCost ?? null),
+    internetCost: short ? null : (v.internetCost ?? null),
+    otherCosts: short ? null : (v.otherCosts ?? null),
+    otherCostsNote: !short && v.otherCosts ? (v.otherCostsNote ?? null) : null,
+    costSharers: short ? null : (v.costSharers ?? null),
     districtId: v.districtId,
     neighborhoodId: v.neighborhoodId ?? null,
     metroStationId: v.metroStationId ?? null,
@@ -148,13 +166,13 @@ export function normalizeListingInput(v: ListingInput) {
     residentsCount: shared ? (v.residentsCount ?? null) : null,
     availableSpaces: shared ? (v.availableSpaces ?? null) : null,
     furnishing: v.furnishing,
-    utilities: v.utilities,
+    utilities: short ? ("INCLUDED" as const) : v.utilities,
     internet: v.internet,
     heating: v.heating,
     airConditioning: v.airConditioning,
     genderPreference: shared ? v.genderPreference : "ANY",
     availableFrom: new Date(`${v.availableFrom}T00:00:00Z`),
-    minDurationMonths: v.minDurationMonths,
+    minDurationMonths: short ? 1 : v.minDurationMonths,
     videoUrl: v.videoUrl ?? null,
     contactName: v.contactName ?? null,
     contactPhone: v.contactPhone ?? null,

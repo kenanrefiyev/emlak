@@ -21,6 +21,8 @@ const cardSelect = (locale: AppLocale) =>
   ({
     id: true,
     category: true,
+    rentalType: true,
+    rentalDays: true,
     currency: true,
     monthlyRent: true,
     pricePerPlace: true,
@@ -60,11 +62,20 @@ const cardSelect = (locale: AppLocale) =>
     featured: { where: { startsAt: { lte: new Date() }, endsAt: { gt: new Date() } }, select: { id: true }, take: 1 },
   }) satisfies Prisma.ListingSelect;
 
+/**
+ * VIP right now. Expiry needs no job: a period whose end has passed simply no
+ * longer matches, so the listing drops back to normal ranking on its own.
+ */
+export const vipWhere = (now = new Date()): Prisma.ListingWhereInput => ({ featured: { some: { startsAt: { lte: now }, endsAt: { gt: now } } } });
+
 type CardRow = Prisma.ListingGetPayload<{ select: ReturnType<typeof cardSelect> }>;
 
 export interface ListingCardData {
   id: string;
   category: CardRow["category"];
+  rentalType: CardRow["rentalType"];
+  /** Short-term: the stay `monthlyRent` is the total price for. */
+  rentalDays: number | null;
   title: string;
   /** true when the title is shown in a language other than the visitor's */
   titleLocale: AppLocale;
@@ -114,6 +125,8 @@ function toCard(row: CardRow, locale: AppLocale): ListingCardData {
   return {
     id: row.id,
     category: row.category,
+    rentalType: row.rentalType,
+    rentalDays: row.rentalDays,
     title: tr?.title ?? "—",
     titleLocale: (tr?.locale as AppLocale) ?? row.originalLocale,
     currency: row.currency,
@@ -192,6 +205,9 @@ export function buildListingWhere(f: ListingFilters, segment?: Segment, now = ne
   if (f.utilities === "included") and.push({ utilities: "INCLUDED" });
   if (f.utilities === "excluded") and.push({ utilities: { in: ["PARTLY", "NOT_INCLUDED"] } });
   if (f.available) and.push({ availability: "AVAILABLE" });
+  if (f.rental) and.push({ rentalType: f.rental === "short" ? "SHORT_TERM" : "LONG_TERM" });
+  if (f.publisher === "agent") and.push({ owner: { role: "AGENT" } });
+  if (f.publisher === "owner") and.push({ owner: { role: { not: "AGENT" } } });
   if (f.verifiedOwner)
     and.push({
       OR: [
@@ -200,7 +216,8 @@ export function buildListingWhere(f: ListingFilters, segment?: Segment, now = ne
       ],
     });
   if (f.moveIn) and.push({ availableFrom: { lte: new Date(`${f.moveIn}T00:00:00Z`) } });
-  if (f.duration) and.push({ minDurationMonths: { lte: f.duration } });
+  // The minimum-term filter is about monthly leases; short stays have none.
+  if (f.duration) and.push({ rentalType: "LONG_TERM", minDurationMonths: { lte: f.duration } });
   if (f.verified) and.push({ isVerified: true });
   if (f.postedWithin) and.push({ publishedAt: { gte: new Date(now.getTime() - f.postedWithin * 86_400_000) } });
   if (f.gender && f.gender !== "ANY") and.push({ genderPreference: { in: ["ANY", f.gender] } });
@@ -266,6 +283,11 @@ async function searchNearUniversity(f: ListingFilters & { university: string }, 
   const near = await listingsNearPoint(center, buildListingWhere(f, segment, new Date(), await ratesForFilters(f)));
   if (f.sort === "price_asc") near.sort((a, b) => a.monthlyRent - b.monthlyRent || a.km - b.km);
   if (f.sort === "price_desc") near.sort((a, b) => b.monthlyRent - a.monthlyRent || a.km - b.km);
+  if (f.sort === "newest" && near.length) {
+    // VIP listings first (nearest first among them), then everyone else by distance.
+    const vip = new Set((await db.listing.findMany({ where: { AND: [{ id: { in: near.map((r) => r.id) } }, vipWhere()] }, select: { id: true } })).map((r) => r.id));
+    near.sort((a, b) => Number(vip.has(b.id)) - Number(vip.has(a.id)));
+  }
   const total = near.length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(f.page, pageCount);
@@ -345,20 +367,31 @@ export async function searchMapPoints(f: ListingFilters, locale: AppLocale, segm
   return { points, center, capped: rows.length > 400 };
 }
 
+/**
+ * Search results. With the default order, live VIP listings come first (newest
+ * first among them) and the rest follow; an explicit price sort is honoured
+ * as-is. Paging runs across both groups as one list.
+ */
 export async function searchListings(f: ListingFilters, locale: AppLocale, segment?: Segment) {
   if (f.university) return searchNearUniversity({ ...f, university: f.university }, locale, segment);
-  const where = buildListingWhere(f, segment, new Date(), await ratesForFilters(f));
+  const now = new Date();
+  const where = buildListingWhere(f, segment, now, await ratesForFilters(f));
   const total = await db.listing.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(f.page, pageCount);
-  const rows = await db.listing.findMany({
-    where,
-    orderBy: orderOf(f.sort),
-    skip: (page - 1) * PAGE_SIZE,
-    take: PAGE_SIZE,
-    select: cardSelect(locale),
-  });
-  return { items: rows.map((r) => toCard(r, locale)), total, page, pageCount };
+  const skip = (page - 1) * PAGE_SIZE;
+  const select = cardSelect(locale);
+  if (f.sort !== "newest") {
+    const rows = await db.listing.findMany({ where, orderBy: orderOf(f.sort), skip, take: PAGE_SIZE, select });
+    return { items: rows.map((r) => toCard(r, locale)), total, page, pageCount };
+  }
+  const vip = { AND: [where, vipWhere(now)] };
+  const rest = { AND: [where, { NOT: vipWhere(now) }] };
+  const vipTotal = await db.listing.count({ where: vip });
+  const vipRows = skip < vipTotal ? await db.listing.findMany({ where: vip, orderBy: orderOf(f.sort), skip, take: PAGE_SIZE, select }) : [];
+  const restTake = PAGE_SIZE - vipRows.length;
+  const restRows = restTake > 0 ? await db.listing.findMany({ where: rest, orderBy: orderOf(f.sort), skip: Math.max(0, skip - vipTotal), take: restTake, select }) : [];
+  return { items: [...vipRows, ...restRows].map((r) => toCard(r, locale)), total, page, pageCount };
 }
 
 export async function listingCards(
@@ -381,7 +414,7 @@ export async function featuredListingCards(locale: AppLocale, take: number, segm
   return listingCards(
     locale,
     {
-      featured: { some: { startsAt: { lte: now }, endsAt: { gt: now } } },
+      ...vipWhere(now),
       ...(segment ? { category: { in: [...SEGMENTS[segment]] } } : {}),
       ...(country ? listingInCountry(country) : {}),
     },

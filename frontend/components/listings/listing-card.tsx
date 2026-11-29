@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
-import { BadgeCheck, BedDouble, MapPin, Ruler, Users } from "lucide-react";
+import { BadgeCheck, BedDouble, Briefcase, CalendarClock, Crown, House, MapPin, Ruler, Users } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import type { ListingCardData } from "@/server/listings/queries";
@@ -29,14 +29,17 @@ export async function ListingCard({
   layout?: "grid" | "list";
   priority?: boolean;
 }) {
-  const [c, cat, card, e, cur, money] = await Promise.all([
+  const [c, cat, card, e, cur, money, m] = await Promise.all([
     getTranslations({ locale, namespace: "common" }),
     getTranslations({ locale, namespace: "categories" }),
     getTranslations({ locale, namespace: "card" }),
     getTranslations({ locale, namespace: "enums" }),
     getTranslations({ locale, namespace: "currency" }),
     getMoneyView(),
+    getTranslations({ locale, namespace: "market" }),
   ]);
+  const short = l.rentalType === "SHORT_TERM";
+  const perPeriod = short && l.rentalDays ? m("rental.perStay", { count: l.rentalDays }) : c("perMonth");
   // Shown in the visitor's display currency; a conversion is marked "≈" and keeps the listing's own price beside it.
   const price = displayPrice(l.monthlyRent, l.currency, money, locale);
   const total = displayPrice(l.monthlyTotal.value, l.currency, money, locale);
@@ -56,7 +59,9 @@ export async function ListingCard({
   if (l.university) facts.push({ icon: null, label: card("metaUni"), value: l.university });
 
   return (
-    <article className={`group relative flex overflow-hidden rounded-2xl border border-line bg-paper ${list ? "flex-col md:flex-row" : "flex-col"}`}>
+    <article
+      className={`group relative flex overflow-hidden rounded-2xl border bg-paper ${l.isFeatured ? "border-vip/60 shadow-[0_0_0_1px_var(--color-vip-soft)]" : "border-line"} ${list ? "flex-col md:flex-row" : "flex-col"}`}
+    >
       <div className={`relative shrink-0 overflow-hidden bg-gray ${list ? "aspect-[3/2] md:aspect-auto md:w-[22rem]" : "aspect-[3/2]"}`}>
         {l.image ? (
           <Image
@@ -72,7 +77,18 @@ export async function ListingCard({
         )}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/60 to-transparent" aria-hidden />
         <ul className="absolute top-4 left-4 flex flex-wrap gap-1.5">
-          {l.isFeatured && <li className="flag !bg-brand">{c("featured")}</li>}
+          {l.isFeatured && (
+            <li className="flag flag-vip">
+              <Crown className="size-3.5" aria-hidden />
+              {m("vip.badge")}
+            </li>
+          )}
+          {short && (
+            <li className="flag !bg-ink/80">
+              <CalendarClock className="size-3.5" aria-hidden />
+              {m("rental.shortShort")}
+            </li>
+          )}
           <li className="flag">{cat(l.category)}</li>
           {l.availability !== "AVAILABLE" && <li className="flag !bg-warn !text-white">{e(`availability.${l.availability}`)}</li>}
           {l.isDemo && (
@@ -113,7 +129,13 @@ export async function ListingCard({
             <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-mist font-semibold text-brand">
               {l.ownerName.charAt(0).toLocaleUpperCase(locale)}
             </span>
-            <span className="truncate">{l.ownerName}</span>
+            <span className="min-w-0">
+              <span className="block truncate">{l.ownerName}</span>
+              <span className={`mt-0.5 inline-flex items-center gap-1 text-xs font-semibold ${l.byAgent ? "text-brand" : "text-ink-2"}`}>
+                {l.byAgent ? <Briefcase className="size-3" aria-hidden /> : <House className="size-3" aria-hidden />}
+                {l.byAgent ? m("publisher.agentBadge") : m("publisher.ownerBadge")}
+              </span>
+            </span>
             {l.isVerified && (
               <span title={c("verified")} className="text-ok">
                 <BadgeCheck className="size-4" aria-label={c("verified")} />
@@ -124,11 +146,11 @@ export async function ListingCard({
             <span className="t-price block text-lg leading-tight" title={price.approximate ? cur("approx") : undefined}>
               {price.approximate && <span aria-label={cur("approx")}>≈ </span>}
               {price.main}
-              <span className="text-sm font-normal text-ink-2">{c("perMonth")}</span>
+              <span className="text-sm font-normal text-ink-2">{perPeriod}</span>
             </span>
             {price.approximate && <span className="block text-xs text-ink-2">{cur("original", { price: price.original })}</span>}
             <span className="block text-xs text-ink-2">{l.pricePerPlace ? c("perPlace") : c("wholeUnit")}</span>
-            {l.monthlyTotal.complete && l.monthlyTotal.value > l.monthlyRent ? (
+            {short ? null : l.monthlyTotal.complete && l.monthlyTotal.value > l.monthlyRent ? (
               <span className="block text-xs font-medium text-ink">{card("totalWithCosts", { total: `${total.approximate ? "≈ " : ""}${total.main}` })}</span>
             ) : l.utilities === "INCLUDED" ? (
               <span className="block text-xs font-medium text-ok">{card("utilitiesIncluded")}</span>

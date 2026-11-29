@@ -3,6 +3,7 @@ import { db } from "@/server/db";
 import { ServiceError } from "@/server/errors";
 import { audit } from "@/server/audit";
 import { notifySearchMatches } from "@/server/notifications";
+import { cancelListingPayments, lockListing, settlePublication, type Settlement } from "@/server/billing";
 import { getSettings } from "@/server/settings";
 import { storage } from "@/server/storage/driver";
 import { objectKey, processImage } from "@/server/storage/images";
@@ -28,7 +29,7 @@ export function parseListingInput(raw: Record<string, unknown>): ListingInput {
 async function loadOwned(actor: Actor, id: string) {
   const listing = await db.listing.findUnique({
     where: { id },
-    select: { id: true, ownerId: true, status: true, expiresAt: true, originalLocale: true, publishedAt: true, _count: { select: { images: true } } },
+    select: { id: true, ownerId: true, status: true, feeStatus: true, expiresAt: true, originalLocale: true, publishedAt: true, _count: { select: { images: true } } },
   });
   if (!listing) throw new ServiceError("not_found");
   if (listing.ownerId !== actor.id && actor.role !== "ADMIN") throw new ServiceError("forbidden");
@@ -50,14 +51,42 @@ export async function listingQuota(actor: Actor): Promise<number> {
   return settings.userListingLimit;
 }
 
-async function assertQuota(actor: Actor, excludeId?: string) {
+/** Live listings that count toward the active-listing cap. Paid listings are bought outright and never count. */
+export const quotaCountWhere = (ownerId: string): Prisma.ListingWhereInput => ({
+  ownerId,
+  status: { in: [...ACTIVE_STATUSES] },
+  OR: [{ feeStatus: null }, { feeStatus: { not: "PAID" } }],
+});
+
+async function assertQuota(actor: Actor, excludeId?: string, feeStatus?: string | null) {
+  if (feeStatus === "PAID") return;
   const [quota, used] = await Promise.all([
     listingQuota(actor),
-    db.listing.count({
-      where: { ownerId: actor.id, status: { in: [...ACTIVE_STATUSES] }, ...(excludeId ? { id: { not: excludeId } } : {}) },
-    }),
+    db.listing.count({ where: { ...quotaCountWhere(actor.id), ...(excludeId ? { id: { not: excludeId } } : {}) } }),
   ]);
   if (used >= quota) throw new ServiceError("quota");
+}
+
+/**
+ * Moves a listing into moderation after settling its publication fee, in one
+ * transaction with the listing row locked. When a payment is required the
+ * listing stays where it is and the open payment is returned instead.
+ */
+async function enterReview(actor: Actor, id: string, from: readonly string[], extra: Prisma.ListingUpdateInput = {}): Promise<Settlement> {
+  return db.$transaction(async (tx) => {
+    await lockListing(tx, id);
+    const l = await tx.listing.findUnique({ where: { id }, select: { id: true, status: true, feeStatus: true } });
+    if (!l) throw new ServiceError("not_found");
+    if (!from.includes(l.status)) throw new ServiceError("bad_status");
+    const settled = await settlePublication(tx, actor, l);
+    if (settled.paymentRequired) return settled;
+    const now = new Date();
+    await tx.listing.update({
+      where: { id },
+      data: { status: "PENDING_REVIEW", submittedAt: now, rejectionReason: null, availabilityConfirmedAt: now, ...extra },
+    });
+    return settled;
+  });
 }
 
 /**
@@ -190,16 +219,18 @@ export async function saveTranslation(
   });
 }
 
-export async function submitListing(actor: Actor, id: string) {
+/**
+ * Sends a draft (or rejected listing) to moderation. Beyond the free
+ * allowance it returns `{ paymentRequired: true, paymentId }` and the listing
+ * stays a draft until the payment is confirmed (see server/billing).
+ */
+export async function submitListing(actor: Actor, id: string): Promise<Settlement> {
   const listing = await loadOwned(actor, id);
   if (!["DRAFT", "REJECTED"].includes(listing.status)) throw new ServiceError("bad_status");
   if (listing._count.images === 0) throw new ServiceError("needs_image");
-  await assertQuota(actor, id);
+  await assertQuota(actor, id, listing.feeStatus);
   // Submitting is the owner saying the listing is current.
-  await db.listing.update({
-    where: { id },
-    data: { status: "PENDING_REVIEW", submittedAt: new Date(), rejectionReason: null, availabilityConfirmedAt: new Date() },
-  });
+  return enterReview(actor, id, ["DRAFT", "REJECTED"]);
 }
 
 /**
@@ -252,21 +283,19 @@ export async function renewListing(actor: Actor, id: string) {
   const live = listing.status === "PUBLISHED" && listing.expiresAt && listing.expiresAt > now;
   if (live) {
     await db.listing.update({ where: { id }, data: { expiresAt: new Date(now.getTime() + settings.listingTtlDays * 86_400_000), availabilityConfirmedAt: now } });
-    return { requeued: false };
+    return { requeued: false, paymentRequired: false as const };
   }
   if (!["PUBLISHED", "RENTED", "ARCHIVED"].includes(listing.status)) throw new ServiceError("bad_status");
   if (listing._count.images === 0) throw new ServiceError("needs_image");
-  await assertQuota(actor, id);
-  await db.listing.update({
-    where: { id },
-    data: { status: "PENDING_REVIEW", submittedAt: now, rentedAt: null, rejectionReason: null, availability: "AVAILABLE", availabilityConfirmedAt: now },
-  });
-  return { requeued: true };
+  await assertQuota(actor, id, listing.feeStatus);
+  const settled = await enterReview(actor, id, ["PUBLISHED", "RENTED", "ARCHIVED"], { rentedAt: null, availability: "AVAILABLE" });
+  return settled.paymentRequired ? { requeued: false, ...settled } : { requeued: true, paymentRequired: false as const };
 }
 
 export async function deleteListing(actor: Actor, id: string) {
   await loadOwned(actor, id);
   const images = await db.listingImage.findMany({ where: { listingId: id }, select: { storageKey: true, url: true } });
+  await cancelListingPayments(id);
   await db.listing.delete({ where: { id } });
   await removeObjects(images.map((i) => ({ key: i.storageKey, url: i.url })));
   if (actor.role === "ADMIN") await audit(actor.id, "listing.delete", "listing", id);

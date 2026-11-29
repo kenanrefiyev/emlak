@@ -218,6 +218,13 @@ export async function saveSettings(admin: Actor, raw: Record<string, unknown>) {
     userListingLimit: requiredInt(1, 100),
     agentFreeListingLimit: requiredInt(0, 100),
     featuredDays: requiredInt(1, 60),
+    freeListingLimit: requiredInt(0, 100),
+    agentListingFeeAzn: requiredInt(0, 10000),
+    ownerListingFeeAzn: requiredInt(0, 10000),
+    vipEnabled: checkbox,
+    vipPriceAzn: requiredInt(1, 10000),
+    vipDays: requiredInt(1, 365),
+    paymentInstructions: z.string().trim().max(1000, { error: "tooLong" }).default(""),
     contactEmail: z.union([z.literal(""), z.email({ error: "email" })]),
   });
   const parsed = schema.safeParse(raw);
