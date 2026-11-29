@@ -12,6 +12,7 @@ import { ListingWizard } from "@/components/dashboard/listing-wizard";
 import { displayCurrencies } from "@/server/money";
 import { countryChoices } from "@/server/countries";
 import { ListingStatusBadge } from "@/components/dashboard/lead-badge";
+import { publicationQuote } from "@/server/billing";
 
 const STEPS = ["basics", "location", "details", "conditions", "photos", "contact", "review"] as const;
 type Props = { params: Promise<{ locale: AppLocale; id: string }>; searchParams: Promise<{ step?: string; created?: string }> };
@@ -42,6 +43,9 @@ export default async function EditListingPage({ params, searchParams }: Props) {
     countryChoices(locale),
   ]);
   const original = listing.translations.find((x) => x.isOriginal) ?? listing.translations[0];
+  const canSubmit = listing.status === "DRAFT" || listing.status === "REJECTED";
+  // The owner sees the fee before submitting; an admin editing someone else's listing does not submit it.
+  const feeQuote = canSubmit && listing.ownerId === user.id ? await publicationQuote(user, listing.id) : undefined;
   const status = ownerStatusOf(listing);
 
   return (
@@ -59,7 +63,8 @@ export default async function EditListingPage({ params, searchParams }: Props) {
         initialStep={step}
         justCreated={sp.created === "1"}
         status={status}
-        canSubmit={listing.status === "DRAFT" || listing.status === "REJECTED"}
+        canSubmit={canSubmit}
+        feeQuote={feeQuote}
         rejectionReason={listing.status === "REJECTED" ? listing.rejectionReason : null}
         options={options}
         ttlDays={settings.listingTtlDays}

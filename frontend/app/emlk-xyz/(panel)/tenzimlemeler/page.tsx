@@ -2,6 +2,7 @@ import { requireAdmin } from "@/server/auth/current";
 import { getSettings } from "@/server/settings";
 import { mailConfigured } from "@/server/mail";
 import { storage } from "@/server/storage/driver";
+import { onlinePaymentsEnabled } from "@/server/payments/provider";
 import { AdminPage, Panel } from "@/components/admin/ui";
 import { SettingsForm } from "@/components/admin/admin-forms";
 
@@ -28,7 +29,11 @@ export default async function AdminSettings() {
           </div>
           <div>
             <dt className="font-semibold">Onlayn ödəniş</dt>
-            <dd className="text-ink-2">Qoşulmayıb — paketlər əl ilə aktivləşdirilir.</dd>
+            <dd className="text-ink-2">
+              {onlinePaymentsEnabled()
+                ? "Qoşulub."
+                : "Qoşulmayıb — paketlər, dərc haqları və VIP ödənişləri «Ödənişlər» bölməsində əl ilə təsdiqlənir. Provayder qoşmaq üçün backend/server/payments/provider.ts faylına baxın."}
+            </dd>
           </div>
         </dl>
       </Panel>

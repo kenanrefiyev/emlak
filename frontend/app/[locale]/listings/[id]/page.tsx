@@ -18,6 +18,7 @@ import {
   Receipt,
   Ruler,
   Users,
+  Crown,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
@@ -100,6 +101,8 @@ export default async function ListingPage({ params }: Props) {
     getTranslations({ locale, namespace: "currency" }),
     getMoneyView(),
   ]);
+  const m = await getTranslations({ locale, namespace: "market" });
+  const short = l.rentalType === "SHORT_TERM" && l.rentalDays != null;
   // The listing's own price is the real one; a conversion to the visitor's currency is marked approximate.
   const price = displayPrice(l.monthlyRent, l.currency, money, locale);
   const listingMoney = (amount: number) => formatMoney(amount, l.currency, locale);
@@ -144,7 +147,9 @@ export default async function ListingPage({ params }: Props) {
     shared && l.availableSpaces != null ? { icon: <BedDouble className={ic} strokeWidth={1.5} />, label: t("spaces"), value: c("places", { count: l.availableSpaces }) } : null,
     { icon: <Armchair className={ic} strokeWidth={1.5} />, label: t("furnishing"), value: e(`furnishing.${l.furnishing}`) },
     { icon: <CalendarDays className={ic} strokeWidth={1.5} />, label: t("availableFrom"), value: l.availableFrom <= now ? c("availableNow") : formatDate(l.availableFrom, locale) },
-    { icon: <Clock className={ic} strokeWidth={1.5} />, label: t("minDuration"), value: c("months", { count: l.minDurationMonths }) },
+    short
+      ? { icon: <Clock className={ic} strokeWidth={1.5} />, label: m("rental.label"), value: m("rental.stayFor", { count: l.rentalDays! }) }
+      : { icon: <Clock className={ic} strokeWidth={1.5} />, label: t("minDuration"), value: c("months", { count: l.minDurationMonths }) },
   ].filter((x) => x !== null);
 
   const details = [
@@ -218,8 +223,15 @@ export default async function ListingPage({ params }: Props) {
         <div className="flex flex-col gap-4 border-b border-line pb-6 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
             <ul className="mb-3 flex flex-wrap gap-1.5">
-              {l.featured.length > 0 && <li className="tag bg-brand text-white">{c("featured")}</li>}
+              {l.featured.length > 0 && (
+                <li className="tag flag-vip text-white">
+                  <Crown className="size-3.5" aria-hidden />
+                  {m("vip.badge")}
+                </li>
+              )}
+              <li className={`tag ${short ? "bg-ink text-white" : "bg-mist text-ink"}`}>{short ? m("rental.SHORT_TERM") : m("rental.LONG_TERM")}</li>
               <li className="tag bg-brand-soft text-brand">{cat(l.category)}</li>
+              <li className="tag bg-gray text-ink-2">{byAgent ? m("publisher.agentBadge") : m("publisher.ownerBadge")}</li>
               {l.isVerified && (
                 <li className="tag bg-ok-soft text-ok">
                   <BadgeCheck className="size-3.5" aria-hidden />
@@ -247,7 +259,7 @@ export default async function ListingPage({ params }: Props) {
                 </span>
               )}
               <span className="t-price text-[2rem] leading-none sm:text-[2.5rem]">{price.main}</span>
-              <span className="text-lg text-ink-2">{c("perMonth")}</span>
+              <span className="text-lg text-ink-2">{short ? m("rental.perStay", { count: l.rentalDays! }) : c("perMonth")}</span>
               <span className="block text-sm text-ink-2">{l.pricePerPlace ? c("perPlace") : c("wholeUnit")}</span>
             </p>
             {price.approximate && (
@@ -359,9 +371,12 @@ export default async function ListingPage({ params }: Props) {
             </dl>
           </Section>
 
-          <Section id="cost-h" title={t("costsTitle")}>
-            <CostBreakdown listing={l} otherNote={l.otherCostsNote} locale={locale} />
-          </Section>
+          {/* A short stay is priced all-in; the monthly cost estimate does not apply. */}
+          {!short && (
+            <Section id="cost-h" title={t("costsTitle")}>
+              <CostBreakdown listing={l} otherNote={l.otherCostsNote} locale={locale} />
+            </Section>
+          )}
 
           {l.amenities.length > 0 && (
             <Section id="amen-h" title={t("amenities")}>

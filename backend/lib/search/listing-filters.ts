@@ -39,6 +39,10 @@ export interface ListingFilters {
   utilities?: "included" | "excluded";
   /** Only listings the owner reports as available (not reserved / paused). */
   available?: boolean;
+  /** Long-term (monthly) or short-term (1–5 day stay) rentals. */
+  rental?: "long" | "short";
+  /** Who published: realtors or private owners. Absent = everyone. */
+  publisher?: "agent" | "owner";
   /** Only listings whose landlord or agent passed identity review. */
   verifiedOwner?: boolean;
   moveIn?: string;
@@ -105,6 +109,8 @@ export function parseListingFilters(params: Params, segment?: Segment): ListingF
     furnishing: oneOf(get("furnishing"), FURNISHING),
     utilities: get("utilities") === "1" ? "included" : get("utilities") === "0" ? "excluded" : undefined,
     available: get("avail") === "1" || undefined,
+    rental: oneOf(get("rental"), ["long", "short"] as const),
+    publisher: oneOf(get("by"), ["agent", "owner"] as const),
     verifiedOwner: get("vowner") === "1" || undefined,
     moveIn: moveIn && /^\d{4}-\d{2}-\d{2}$/.test(moveIn) && !Number.isNaN(Date.parse(moveIn)) ? moveIn : undefined,
     duration: int(get("duration"), 1, 36),
@@ -136,6 +142,8 @@ export function listingFiltersToQuery(f: Partial<ListingFilters>): string {
   if (f.furnishing) p.set("furnishing", f.furnishing);
   if (f.utilities) p.set("utilities", f.utilities === "included" ? "1" : "0");
   if (f.available) p.set("avail", "1");
+  if (f.rental) p.set("rental", f.rental);
+  if (f.publisher) p.set("by", f.publisher);
   if (f.verifiedOwner) p.set("vowner", "1");
   if (f.moveIn) p.set("movein", f.moveIn);
   if (f.duration) p.set("duration", String(f.duration));
@@ -164,6 +172,8 @@ export const LISTING_FILTER_KEYS = [
   "furnishing",
   "utilities",
   "available",
+  "rental",
+  "publisher",
   "verifiedOwner",
   "moveIn",
   "duration",

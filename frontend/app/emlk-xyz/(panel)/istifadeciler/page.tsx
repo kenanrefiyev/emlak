@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 import { AdminPage, Panel, ROLE_AZ, StatusPill, Table, Tabs, fmtDate } from "@/components/admin/ui";
 import { OpButton } from "@/components/account/op-button";
 import { userAction } from "@/app/emlk-xyz/actions";
+import { getSettings } from "@/server/settings";
 
 export const metadata = { title: "İstifadəçilər" };
 
@@ -37,12 +38,14 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
         emailVerifiedAt: true,
         createdAt: true,
         lastLoginAt: true,
-        _count: { select: { listings: true, roommateAds: true, reportsAgainst: true } },
+        freeListingsUsed: true,
+        _count: { select: { listings: true, roommateAds: true, reportsAgainst: true, payments: { where: { status: "PAID" } } } },
       },
     }),
     db.user.groupBy({ by: ["role"], _count: { _all: true } }),
   ]);
   const pages = Math.max(1, Math.ceil(total / PER));
+  const { freeListingLimit } = await getSettings();
   return (
     <AdminPage title="İstifadəçilər" lead="Administrator rolu yalnız serverdə `npm run admin:create` əmri ilə verilir; buradan verilə bilməz.">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -78,6 +81,14 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                 <p>
                   {u._count.listings} kirayə · {u._count.roommateAds} ev yoldaşı elanı
                 </p>
+                {u.role !== "ADMIN" && (
+                  <p className="text-xs">
+                    Pulsuz elan: {Math.min(u.freeListingsUsed, freeListingLimit)}/{freeListingLimit} ·{" "}
+                    <a href={`/emlk-xyz/odenisler?q=${encodeURIComponent(u.email)}`} className="font-semibold text-brand hover:underline">
+                      {u._count.payments} ödəniş
+                    </a>
+                  </p>
+                )}
                 {u._count.reportsAgainst > 0 && <p className="text-danger">{u._count.reportsAgainst} şikayət</p>}
                 <p className="text-xs text-ink-3">
                   Qeydiyyat {fmtDate(u.createdAt)} · son giriş {fmtDate(u.lastLoginAt)}

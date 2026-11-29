@@ -1,11 +1,11 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Info, Star } from "lucide-react";
+import { Crown, Info } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { requireUser } from "@/server/auth/current";
 import { db } from "@/server/db";
 import { activeSubscription, featuredSlotsUsed } from "@/server/agents";
-import { listingQuota } from "@/server/listings/service";
+import { listingQuota, quotaCountWhere } from "@/server/listings/service";
 import { getSettings } from "@/server/settings";
 import { dashboardKind } from "@/server/dashboard";
 import { pickTranslation } from "@/server/listings/queries";
@@ -13,6 +13,8 @@ import { nameOf } from "@/lib/i18n-data";
 import { formatDate, formatShortDate } from "@/lib/format";
 import { OpButton } from "@/components/account/op-button";
 import { cancelSubscriptionRequestAction, requestSubscriptionAction } from "@/app/[locale]/agent/actions";
+import { allowanceOf, paymentHistory, paymentReference } from "@/server/billing";
+import { formatMoney } from "@/lib/money";
 
 /**
  * Plans, limits and promotions. Payments are not processed online: a realtor
@@ -30,7 +32,7 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ l
     getTranslations({ locale, namespace: "agent" }),
     getTranslations({ locale, namespace: "enums" }),
     listingQuota(user),
-    db.listing.count({ where: { ownerId: user.id, status: { in: ["PENDING_REVIEW", "PUBLISHED"] } } }),
+    db.listing.count({ where: quotaCountWhere(user.id) }),
     getSettings(),
     db.listing.findMany({
       where: { ownerId: user.id, status: "PUBLISHED", expiresAt: { gt: now } },
@@ -49,6 +51,14 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ l
     kind === "realtor" ? featuredSlotsUsed(user.id) : Promise.resolve(0),
     kind === "realtor" ? db.subscription.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 12, include: { package: true } }) : Promise.resolve([]),
   ]);
+  const [m, allowance, payments, publishedCount] = await Promise.all([
+    getTranslations({ locale, namespace: "market" }),
+    allowanceOf(user, settings),
+    paymentHistory(user.id),
+    db.listing.count({ where: { ownerId: user.id, status: "PUBLISHED", expiresAt: { gt: now } } }),
+  ]);
+  const pendingPayments = payments.filter((p) => p.status === "PENDING");
+  const freeShare = allowance.limit ? Math.min(1, allowance.used / allowance.limit) : 1;
   const limit = Number.isFinite(quota) ? quota : null;
   const share = limit ? Math.min(1, used / limit) : 0;
 
@@ -58,6 +68,62 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ l
         <h1 className="t-h2">{kind === "realtor" ? t("nav.subscription") : t("nav.limits")}</h1>
         <p className="mt-1 max-w-3xl text-sm text-ink-2">{kind === "realtor" ? a("subscriptionLead") : t("plans.landlordLead")}</p>
       </div>
+
+      {user.role !== "ADMIN" && (
+        <section aria-labelledby="free-h" className="grid gap-4 md:grid-cols-3">
+          <div className="rounded-2xl border border-line p-5">
+            <h2 id="free-h" className="text-sm text-ink-2">
+              {m("limits.freeTitle")}
+            </h2>
+            <p className="t-h3 mt-1 tabular-nums">{m("limits.freeUsed", { used: Math.min(allowance.used, allowance.limit), limit: allowance.limit })}</p>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-mist" role="meter" aria-valuemin={0} aria-valuemax={allowance.limit} aria-valuenow={Math.min(allowance.used, allowance.limit)} aria-label={m("limits.freeTitle")}>
+              <div className={`h-full rounded-full ${allowance.remaining === 0 ? "bg-vip" : "bg-brand"}`} style={{ width: `${freeShare * 100}%` }} />
+            </div>
+            <p className={`mt-2 text-sm font-medium ${allowance.remaining ? "text-ok" : "text-vip-strong"}`}>
+              {allowance.remaining ? m("limits.freeLeft", { count: allowance.remaining }) : m("limits.freeNone")}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-line p-5">
+            <p className="text-sm text-ink-2">{m("limits.feeTitle")}</p>
+            <p className="t-h3 mt-1 tabular-nums">{m("limits.feeValue", { fee: allowance.fee })}</p>
+            {allowance.package && <p className="mt-2 text-sm text-ink-2">{m("limits.packageCovers", { used: allowance.package.used, limit: allowance.package.limit })}</p>}
+          </div>
+          <div className="rounded-2xl border border-line p-5">
+            <p className="text-sm text-ink-2">{m("limits.publishedTitle")}</p>
+            <p className="t-h3 mt-1 tabular-nums">{publishedCount}</p>
+            <Link href="/dashboard/listings?status=ACTIVE" className="mt-2 inline-flex text-sm font-semibold text-brand hover:underline">
+              {m("limits.toListings")}
+            </Link>
+          </div>
+          <p className="flex items-start gap-2 text-sm text-ink-3 md:col-span-3">
+            <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {m("limits.rule", { limit: allowance.limit, fee: allowance.fee })}
+          </p>
+        </section>
+      )}
+
+      {pendingPayments.length > 0 && (
+        <section aria-labelledby="pending-h">
+          <h2 id="pending-h" className="t-h3">
+            {m("limits.pendingTitle")}
+          </h2>
+          <ul className="mt-3 divide-y divide-line rounded-xl border border-vip/40 bg-vip-soft/40">
+            {pendingPayments.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{p.purpose === "VIP" ? m("payment.purposeVIP", { count: p.vipDays ?? settings.vipDays }) : m("payment.purposeLISTING_FEE")}</span>
+                  {p.listing && <span className="block truncate text-ink-2">{pickTranslation(p.listing.translations, locale)?.title}</span>}
+                </span>
+                <span className="font-mono text-xs text-ink-2">{paymentReference(p.id)}</span>
+                <span className="t-price tabular-nums">{formatMoney(p.amount, p.currency, locale)}</span>
+                <Link href={`/dashboard/payments/${p.id}`} className="btn btn-primary btn-sm">
+                  {m("fee.openPayment")}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="limit-h" className="grid gap-4 md:grid-cols-2">
         <div className="rounded-2xl border border-line p-5">
@@ -123,26 +189,29 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ l
 
       <section aria-labelledby="promo-h">
         <h2 id="promo-h" className="t-h3">
-          {t("plans.promotions")}
+          {m("limits.vipTitle")}
         </h2>
-        <p className="mt-1 text-sm text-ink-2">
-          {kind === "realtor"
-            ? sub
-              ? a("featuredLead", { days: settings.featuredDays, used: slotsUsed, slots: sub.package.featuredSlots })
-              : t("plans.promoNeedPlan")
-            : t("plans.promoLandlord")}
+        <p className="mt-1 max-w-3xl text-sm text-ink-2">
+          {settings.vipEnabled ? m("limits.vipLead", { count: settings.vipDays, price: settings.vipPriceAzn }) : m("vip.off")}
         </p>
+        {/* Package VIP slots are a realtor extra on top of buying VIP directly. */}
+        {kind === "realtor" && sub && (
+          <p className="mt-1 text-sm text-ink-2">{a("featuredLead", { days: settings.featuredDays, used: slotsUsed, slots: sub.package.featuredSlots })}</p>
+        )}
         {featured.length > 0 ? (
           <ul className="mt-4 divide-y divide-line rounded-xl border border-line">
             {featured.map((f) => (
               <li key={f.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-                <Star className="size-4 text-warn" aria-hidden />
+                <Crown className="size-4 text-vip" aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-medium">{pickTranslation(f.listing.translations, locale)?.title}</span>
                 <span className="text-ink-2">{t("plans.featuredUntil", { date: formatShortDate(f.endsAt, locale) })}</span>
               </li>
             ))}
           </ul>
         ) : (
+          <p className="mt-3 text-sm text-ink-2">{m("limits.vipNone")}</p>
+        )}
+        {featured.length === 0 &&
           kind === "realtor" &&
           sub && (
             <p className="mt-3 text-sm text-ink-2">
@@ -151,7 +220,47 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ l
                 {t("plans.pickListing")}
               </Link>
             </p>
-          )
+          )}
+      </section>
+
+      <section aria-labelledby="pay-h">
+        <h2 id="pay-h" className="t-h3">
+          {m("limits.historyTitle")}
+        </h2>
+        {payments.length === 0 ? (
+          <p className="mt-3 text-sm text-ink-3">{m("limits.noPayments")}</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[36rem] text-left text-sm">
+              <thead className="bg-gray text-ink-2">
+                <tr>
+                  <th className="px-3 py-2.5 font-medium">{m("limits.date")}</th>
+                  <th className="px-3 py-2.5 font-medium">{m("limits.purpose")}</th>
+                  <th className="px-3 py-2.5 font-medium">{m("limits.status")}</th>
+                  <th className="px-3 py-2.5 text-right font-medium">{m("payment.amount")}</th>
+                  <th className="px-3 py-2.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {payments.map((p) => (
+                  <tr key={p.id} className="border-t border-line">
+                    <td className="px-3 py-2.5 whitespace-nowrap text-ink-2">{formatShortDate(p.createdAt, locale)}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="block font-medium">{p.purpose === "VIP" ? m("payment.purposeVIP", { count: p.vipDays ?? settings.vipDays }) : m("payment.purposeLISTING_FEE")}</span>
+                      {p.listing && <span className="block max-w-64 truncate text-xs text-ink-2">{pickTranslation(p.listing.translations, locale)?.title}</span>}
+                    </td>
+                    <td className="px-3 py-2.5">{m(`payment.status${p.status}`)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(p.amount, p.currency, locale)}</td>
+                    <td className="px-3 py-2.5 text-right">
+                      <Link href={`/dashboard/payments/${p.id}`} className="font-semibold text-brand hover:underline">
+                        {m("limits.open")}
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 

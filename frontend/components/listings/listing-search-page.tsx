@@ -10,7 +10,7 @@ import {
   type ListingFilterKey,
   type ListingFilters,
 } from "@/lib/search/listing-filters";
-import { featuredListingCards, searchListings, searchMapPoints } from "@/server/listings/queries";
+import { searchListings, searchMapPoints } from "@/server/listings/queries";
 import { displayPriceText, formatMoney } from "@/lib/money";
 import { getMoneyView } from "@/server/money";
 import type { LatLng } from "@/lib/baku-geo";
@@ -49,7 +49,7 @@ export async function ListingSearchPage({
   // Links keep the URL as given; queries always run inside one market.
   const market = await resolveCountry(filters.country);
   const scoped: ListingFilters = { ...filters, country: market.code };
-  const [t, c, cat, e, user, options, countries, money] = await Promise.all([
+  const [t, c, cat, e, user, options, countries, money, m] = await Promise.all([
     getTranslations({ locale, namespace: "search" }),
     getTranslations({ locale, namespace: "common" }),
     getTranslations({ locale, namespace: "categories" }),
@@ -58,18 +58,16 @@ export async function ListingSearchPage({
     getLocationOptions(locale, "slug", market.code),
     countryChoices(locale),
     getMoneyView(),
+    getTranslations({ locale, namespace: "market" }),
   ]);
   // A typed price range keeps the currency it was typed in; a new one uses the display currency.
   const priceCurrency = filters.priceCurrency ?? money.display;
   const searchedCity = market.cities.find((c) => c.slug === filters.city) ?? market.cities[0];
   const mapFallback: LatLng = [searchedCity?.latitude ?? market.latitude ?? 0, searchedCity?.longitude ?? market.longitude ?? 0];
   const isMap = filters.view === "map";
-  const [result, featured, map] = await Promise.all([
-    searchListings(scoped, locale, segment),
-    filters.page === 1 && !isMap ? featuredListingCards(locale, 3, segment, market.code) : Promise.resolve([]),
-    isMap ? searchMapPoints(scoped, locale, segment) : Promise.resolve(null),
-  ]);
-  const saved = await savedIdsFor(user?.id, [...result.items, ...featured].map((l) => l.id));
+  // VIP listings are ranked first inside the results themselves (see searchListings).
+  const [result, map] = await Promise.all([searchListings(scoped, locale, segment), isMap ? searchMapPoints(scoped, locale, segment) : Promise.resolve(null)]);
+  const saved = await savedIdsFor(user?.id, result.items.map((l) => l.id));
   const query = listingFiltersToQuery({ ...filters, page: 1 });
   const active = activeListingFilters(filters);
 
@@ -104,6 +102,10 @@ export async function ListingSearchPage({
         return filters.utilities === "included" ? t("utilitiesIncluded") : t("utilitiesExcluded");
       case "available":
         return t("availableOnly");
+      case "rental":
+        return filters.rental === "short" ? m("rental.SHORT_TERM") : m("rental.LONG_TERM");
+      case "publisher":
+        return filters.publisher === "agent" ? m("publisher.AGENT") : m("publisher.OWNER");
       case "verifiedOwner":
         return t("verifiedOwner");
       case "moveIn":
@@ -123,7 +125,7 @@ export async function ListingSearchPage({
     <div className="shell pt-10 pb-4 lg:pt-16">
       <header className="mb-8 flex flex-col gap-5 lg:mb-12 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:gap-6">
-          <h1 className="t-display">{heading ?? (segment === "students" ? t("studentsHeading") : t("familyHeading"))}</h1>
+          <h1 className="t-display">{heading ?? (filters.rental === "short" ? m("rental.SHORT_TERM") : segment === "students" ? t("studentsHeading") : t("familyHeading"))}</h1>
           <p className="text-[0.9375rem] text-ink-2" aria-live="polite" id="results-h">
             {t("results", { count: result.total })}
           </p>
@@ -166,19 +168,6 @@ export async function ListingSearchPage({
 
         <section aria-labelledby="results-h" className="min-w-0">
           {intro ?? <p className="mb-5 hint">{segment === "students" ? t("studentsLead") : t("familyLead")}</p>}
-          {featured.length > 0 && active.length === 0 && (
-            <div className="mb-8">
-              <h2 className="mb-3 text-sm font-semibold text-ink-2">{t("featuredTitle")}</h2>
-              <ul className="grid gap-[30px]">
-                {featured.map((l) => (
-                  <li key={l.id}>
-                    <ListingCard listing={l} locale={locale} saved={saved.has(l.id)} loggedIn={Boolean(user)} layout="list" />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {active.length > 0 && (
             <div className="mb-5 flex flex-wrap items-center gap-2" aria-label={t("activeFilters")}>
               {active.map((k) => {

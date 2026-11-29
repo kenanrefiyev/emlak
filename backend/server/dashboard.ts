@@ -16,7 +16,7 @@ import {
 } from "@/server/listings/service";
 import type { AppLocale } from "@/i18n/routing";
 import { Prisma, type LeadStatus, type ListingCategory, type ListingEventType } from "@/generated/prisma/client";
-import { CONFIRM_STALE_DAYS, LISTING_CATEGORIES } from "@/lib/domain";
+import { CONFIRM_STALE_DAYS, LISTING_CATEGORIES, RENTAL_TYPES } from "@/lib/domain";
 
 const DAY = 86_400_000;
 
@@ -288,6 +288,7 @@ const listingFilterSchema = z.object({
   q: z.string().trim().max(80).optional().catch(undefined),
   status: z.enum(OWNER_STATUSES).catch("ALL"),
   category: z.enum(LISTING_CATEGORIES).optional().catch(undefined),
+  rental: z.enum(RENTAL_TYPES).optional().catch(undefined),
   sort: z.enum(LISTING_SORT_KEYS).catch("updated"),
   view: z.enum(["cards", "table"]).catch("cards"),
   page: z.coerce.number().int().min(1).max(500).catch(1),
@@ -302,11 +303,15 @@ export async function ownerListings(ownerId: string, locale: AppLocale, f: Listi
     ownerId,
     ...statusWhere(f.status, now),
     ...(f.category ? { category: f.category as ListingCategory } : {}),
+    ...(f.rental ? { rentalType: f.rental } : {}),
     ...(f.q ? { OR: [{ id: f.q }, { translations: { some: { title: { contains: f.q, mode: "insensitive" } } } }, { addressPublic: { contains: f.q, mode: "insensitive" } }] } : {}),
   };
   const select = {
     id: true,
     category: true,
+    rentalType: true,
+    rentalDays: true,
+    feeStatus: true,
     status: true,
     currency: true,
     monthlyRent: true,
@@ -314,6 +319,7 @@ export async function ownerListings(ownerId: string, locale: AppLocale, f: Listi
     rooms: true,
     availableSpaces: true,
     rejectionReason: true,
+    payments: { where: { status: "PENDING" }, select: { id: true, purpose: true, amount: true }, orderBy: { createdAt: "desc" } },
     createdAt: true,
     updatedAt: true,
     expiresAt: true,
@@ -325,7 +331,7 @@ export async function ownerListings(ownerId: string, locale: AppLocale, f: Listi
     neighborhood: { select: { nameAz: true, nameTr: true, nameRu: true, nameEn: true } },
     translations: { where: { OR: [{ locale }, { isOriginal: true }] }, select: { locale: true, title: true, isOriginal: true } },
     images: { take: 1, orderBy: { position: "asc" as const }, select: { url: true } },
-    featured: { where: { endsAt: { gt: now } }, select: { endsAt: true }, take: 1 },
+    featured: { where: { endsAt: { gt: now } }, select: { endsAt: true }, orderBy: { endsAt: "desc" }, take: 1 },
     _count: { select: { images: true } },
   } satisfies Prisma.ListingSelect;
 
@@ -370,6 +376,11 @@ export async function ownerListings(ownerId: string, locale: AppLocale, f: Listi
       id: l.id,
       title: pickTranslation(l.translations, locale)?.title ?? "—",
       category: l.category,
+      rentalType: l.rentalType,
+      rentalDays: l.rentalDays,
+      feeStatus: l.feeStatus,
+      pendingFee: l.payments.find((p) => p.purpose === "LISTING_FEE") ?? null,
+      pendingVip: l.payments.find((p) => p.purpose === "VIP") ?? null,
       status: ownerStatusOf(l, now),
       currency: l.currency,
       monthlyRent: l.monthlyRent,
@@ -442,8 +453,10 @@ export async function bulkListingOp(actor: Actor, op: BulkOp, ids: string[]) {
   const failed: { id: string; code: string }[] = [];
   for (const id of unique) {
     try {
-      await fn(actor, id);
-      ok++;
+      const r = await fn(actor, id);
+      // A submit beyond the free allowance is not done until it is paid for.
+      if (r && typeof r === "object" && "paymentRequired" in r && r.paymentRequired) failed.push({ id, code: "payment_required" });
+      else ok++;
     } catch (err) {
       failed.push({ id, code: err instanceof ServiceError ? err.code : "generic" });
     }

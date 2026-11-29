@@ -4,7 +4,7 @@ import { toPublicPath } from "@/i18n/paths";
 import type { AppLocale } from "@/i18n/routing";
 import { useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { SlidersHorizontal, X } from "lucide-react";
+import { Briefcase, CalendarClock, CalendarRange, House, Layers, SlidersHorizontal, X } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import type { ListingFilters } from "@/lib/search/listing-filters";
 import { FURNISHING, GENDER_PREFS, type ListingCategory } from "@/lib/domain";
@@ -62,6 +62,7 @@ export function FilterForm({
   const c = useTranslations("common");
   const cat = useTranslations("categories");
   const e = useTranslations("enums");
+  const m = useTranslations("market");
   const locale = useLocale();
   const router = useRouter();
   const id = useId();
@@ -124,6 +125,57 @@ export function FilterForm({
           </Link>
         ))}
       </div>
+      <fieldset>
+        <legend className="label">{m("rental.label")}</legend>
+        {/* Segmented control: one track, the chosen option lifts out of it. */}
+        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-gray p-1">
+          {(
+            [
+              ["", m("rental.any"), Layers],
+              ["long", m("rental.longShort"), CalendarRange],
+              ["short", m("rental.shortShort"), CalendarClock],
+            ] as const
+          ).map(([value, label, Icon]) => (
+            <label
+              key={value || "any"}
+              className="flex min-h-14 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[0.875rem] px-1 text-center text-xs leading-tight font-semibold text-ink-2 transition-colors hover:text-ink has-[:checked]:bg-paper has-[:checked]:text-ink has-[:checked]:shadow-[0_1px_3px_rgb(22_30_45/0.12)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand"
+            >
+              <input type="radio" name="rental" value={value} defaultChecked={(f.rental ?? "") === value} className="sr-only" />
+              <Icon className="size-4 shrink-0" aria-hidden />
+              <span className="break-words hyphens-auto">{label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend className="label">{m("publisher.label")}</legend>
+        <div className="space-y-2">
+          {(
+            [
+              ["", m("publisher.all"), m("publisher.allHint"), Layers],
+              ["agent", m("publisher.AGENT"), m("publisher.agentHint"), Briefcase],
+              ["owner", m("publisher.OWNER"), m("publisher.ownerHint"), House],
+            ] as const
+          ).map(([value, label, hint, Icon]) => (
+            <label
+              key={value || "all"}
+              className="group/pub flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 transition-colors hover:border-ink-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand"
+            >
+              <input type="radio" name="by" value={value} defaultChecked={(f.publisher ?? "") === value} className="peer sr-only" />
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-mist text-ink-2 transition-colors group-has-[:checked]/pub:bg-brand group-has-[:checked]/pub:text-white">
+                <Icon className="size-4" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.9375rem] leading-tight font-semibold">{label}</span>
+                <span className="block truncate text-xs text-ink-2">{hint}</span>
+              </span>
+              <span aria-hidden className="size-4.5 shrink-0 rounded-full border-2 border-line-strong transition-colors group-has-[:checked]/pub:border-[5px] group-has-[:checked]/pub:border-brand" />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <div>
         <label htmlFor={`${id}-q`} className="label">
           {t("keyword")}

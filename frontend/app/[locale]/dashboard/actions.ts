@@ -8,6 +8,8 @@ import { ServiceError, type ActionState } from "@/server/errors";
 import { createListing, parseListingInput, updateListing } from "@/server/listings/service";
 import { BULK_OPS, bulkListingOp, updateLead, type BulkOp } from "@/server/dashboard";
 import { requestVerification } from "@/server/agents";
+import { cancelOwnPayment, requestVip } from "@/server/billing";
+import { rateLimit } from "@/server/rate-limit";
 import { db } from "@/server/db";
 import { fieldErrorsOf, optionalPhone, optionalText, checkbox, V } from "@/lib/validation/helpers";
 import { SPOKEN_LANGUAGES } from "@/lib/domain";
@@ -135,6 +137,30 @@ export async function updateDashboardSettingsAction(_prev: ActionState, formData
         profile: { upsert: { create: { sharePhoneOnAccept: v.sharePhoneOnAccept }, update: { sharePhoneOnAccept: v.sharePhoneOnAccept } } },
       },
     });
+    refresh();
+    return { status: "ok" };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+/** Starts (or reopens) a VIP purchase for one of the user's live listings; the client goes to the payment page. */
+export async function requestVipAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const user = await requireActor();
+    if (!(await rateLimit(`vip:${user.id}`, 20, 3_600_000))) throw new ServiceError("rate_limited");
+    const payment = await requestVip(user, str(formData, "id"));
+    refresh();
+    return { status: "ok", data: { paymentId: payment.id } };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+export async function cancelPaymentAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const user = await requireActor();
+    await cancelOwnPayment(user, str(formData, "id"));
     refresh();
     return { status: "ok" };
   } catch (err) {

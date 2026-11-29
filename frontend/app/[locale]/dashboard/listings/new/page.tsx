@@ -39,6 +39,8 @@ export default async function NewListingPage({ params }: { params: Promise<{ loc
         values={{
           category: isAgent || user.role === "OWNER" ? "ENTIRE_APARTMENT" : "PRIVATE_ROOM",
           propertyType: "APARTMENT",
+          rentalType: "LONG_TERM",
+          rentalDays: null,
           title: "",
           description: "",
           paymentTerms: "",
