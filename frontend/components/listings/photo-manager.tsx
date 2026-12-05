@@ -5,32 +5,13 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, ArrowRight, ImagePlus, Star, Trash2 } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
+import { downscaleForUpload } from "@/components/forms/downscale-image";
 
 interface Img {
   id: string;
   url: string;
   width: number;
   height: number;
-}
-
-const MAX_CLIENT_EDGE = 2560;
-const DOWNSCALE_OVER = 3.5 * 1024 * 1024;
-
-/** Large photos are downscaled in the browser before upload to stay under host body limits. */
-async function prepare(file: File): Promise<File> {
-  if (file.size <= DOWNSCALE_OVER || !/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_CLIENT_EDGE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.88));
-    return blob ? new File([blob], file.name.replace(/\.\w+$/, ".jpg"), { type: "image/jpeg" }) : file;
-  } catch {
-    return file;
-  }
 }
 
 export function PhotoManager({ listingId, initial, onChange }: { listingId: string; initial: Img[]; onChange?: (count: number) => void }) {
@@ -40,6 +21,7 @@ export function PhotoManager({ listingId, initial, onChange }: { listingId: stri
   const [images, setImages] = useState(initial);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [requeued, setRequeued] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const base = `/api/listings/${listingId}/images`;
   useEffect(() => onChange?.(images.length), [images.length, onChange]);
@@ -52,13 +34,14 @@ export function PhotoManager({ listingId, initial, onChange }: { listingId: stri
     setProgress({ done: 0, total: list.length });
     const failed: string[] = [];
     for (const [i, raw] of list.entries()) {
-      const file = await prepare(raw);
+      const file = await downscaleForUpload(raw);
       const body = new FormData();
       body.set("file", file);
       try {
         const res = await fetch(base, { method: "POST", body });
-        const json = (await res.json().catch(() => ({}))) as { image?: Img; error?: string };
+        const json = (await res.json().catch(() => ({}))) as { image?: Img; requeued?: boolean; error?: string };
         if (res.ok && json.image) setImages((prev) => [...prev, json.image!]);
+        if (json.requeued) setRequeued(true);
         else failed.push(t("uploadFailed", { name: raw.name, reason: msg(json.error ?? "upload_failed") }));
       } catch {
         failed.push(t("uploadFailed", { name: raw.name, reason: msg("upload_failed") }));
@@ -73,11 +56,12 @@ export function PhotoManager({ listingId, initial, onChange }: { listingId: stri
 
   async function remove(id: string) {
     const res = await fetch(`${base}/${id}`, { method: "DELETE" });
+    const json = (await res.json().catch(() => ({}))) as { requeued?: boolean; error?: string };
     if (res.ok) {
       setImages((prev) => prev.filter((i) => i.id !== id));
+      if (json.requeued) setRequeued(true);
       router.refresh();
     } else {
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
       setErrors([msg(json.error ?? "generic")]);
     }
   }
@@ -156,6 +140,11 @@ export function PhotoManager({ listingId, initial, onChange }: { listingId: stri
           </p>
         )}
       </div>
+      {requeued && (
+        <p role="status" className="mt-3 text-sm font-medium text-ok">
+          {t("requeued")}
+        </p>
+      )}
       {errors.length > 0 && (
         <ul role="alert" className="mt-3 space-y-1 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
           {errors.map((m) => (

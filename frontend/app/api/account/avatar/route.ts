@@ -5,16 +5,7 @@ import { ServiceError } from "@/server/errors";
 import { rateLimit } from "@/server/rate-limit";
 import { MAX_UPLOAD_BYTES } from "@/server/storage/images";
 import { removeAvatar, setAvatar } from "@/server/profile";
-
-function sameOrigin(req: Request) {
-  const origin = req.headers.get("origin");
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === new URL(req.url).host || new URL(origin).host === req.headers.get("host");
-  } catch {
-    return false;
-  }
-}
+import { sameOrigin } from "@/server/same-origin";
 
 function errorResponse(err: unknown) {
   if (err instanceof ServiceError) return NextResponse.json({ error: err.code }, { status: err.code === "rate_limited" ? 429 : 400 });

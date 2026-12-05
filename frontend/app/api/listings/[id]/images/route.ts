@@ -4,17 +4,7 @@ import { addListingImage, reorderListingImages } from "@/server/listings/service
 import { ServiceError } from "@/server/errors";
 import { rateLimit } from "@/server/rate-limit";
 import { MAX_UPLOAD_BYTES } from "@/server/storage/images";
-
-function sameOrigin(req: Request) {
-  // Cookie auth + JSON/multipart: reject cross-site requests explicitly.
-  const origin = req.headers.get("origin");
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === new URL(req.url).host || new URL(origin).host === req.headers.get("host");
-  } catch {
-    return false;
-  }
-}
+import { sameOrigin } from "@/server/same-origin";
 
 function errorResponse(err: unknown) {
   if (err instanceof ServiceError) {
@@ -39,8 +29,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const file = form.get("file");
     if (!(file instanceof File)) throw new ServiceError("upload_empty");
     if (file.size > MAX_UPLOAD_BYTES) throw new ServiceError("upload_size");
-    const image = await addListingImage(user, id, { buffer: Buffer.from(await file.arrayBuffer()), type: file.type });
-    return NextResponse.json({ image }, { status: 201 });
+    const { image, requeued } = await addListingImage(user, id, { buffer: Buffer.from(await file.arrayBuffer()), type: file.type });
+    return NextResponse.json({ image, requeued }, { status: 201 });
   } catch (err) {
     return errorResponse(err);
   }

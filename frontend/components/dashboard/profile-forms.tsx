@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Camera, Trash2 } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
+import { downscaleForUpload } from "@/components/forms/downscale-image";
 import { ActionForm, CheckboxField, Field, FormError, SubmitButton } from "@/components/forms/action-form";
 import { requestVerificationDashboardAction, updateDashboardProfileAction, updateDashboardSettingsAction } from "@/app/[locale]/dashboard/actions";
 import { SPOKEN_LANGUAGES } from "@/lib/domain";
@@ -24,7 +25,7 @@ export function AvatarUploader({ url, initial }: { url: string | null; initial: 
     setBusy(true);
     setError(null);
     const body = new FormData();
-    body.set("file", file);
+    body.set("file", await downscaleForUpload(file));
     try {
       const res = await fetch("/api/account/avatar", { method: "POST", body });
       const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string };

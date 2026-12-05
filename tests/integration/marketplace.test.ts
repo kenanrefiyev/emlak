@@ -133,7 +133,8 @@ describe("listing lifecycle, ownership and moderation", () => {
   it("cannot be submitted without a photo; accepts a real image", async () => {
     await expectCode(submitListing(owner, listingId), "needs_image");
     const img = await addListingImage(owner, listingId, { buffer: await jpeg(), type: "image/jpeg" });
-    expect(img.url).toMatch(/\.webp$/);
+    expect(img.image.url).toMatch(/\.webp$/);
+    expect(img.requeued).toBe(false); // a draft is not under review yet
     await expectCode(addListingImage(stranger, listingId, { buffer: await jpeg(), type: "image/jpeg" }), "forbidden");
     await submitListing(owner, listingId);
     expect((await db.listing.findUniqueOrThrow({ where: { id: listingId } })).status).toBe("PENDING_REVIEW");

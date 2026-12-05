@@ -262,14 +262,27 @@ export async function markRented(actor: Actor, id: string) {
   const listing = await loadOwned(actor, id);
   if (listing.status !== "PUBLISHED") throw new ServiceError("bad_status");
   await db.listing.update({ where: { id }, data: { status: "RENTED", rentedAt: new Date() } });
-  await db.featuredListing.updateMany({ where: { listingId: id, endsAt: { gt: new Date() } }, data: { endsAt: new Date() } });
+  await endFreeFeatured(id);
 }
 
 export async function archiveListing(actor: Actor, id: string) {
   const listing = await loadOwned(actor, id);
   if (listing.status === "ARCHIVED") return;
   await db.listing.update({ where: { id }, data: { status: "ARCHIVED" } });
-  await db.featuredListing.updateMany({ where: { listingId: id, endsAt: { gt: new Date() } }, data: { endsAt: new Date() } });
+  await endFreeFeatured(id);
+}
+
+/**
+ * Ends package and admin promotion when a listing leaves the site, so a
+ * realtor's featured slot is freed. Paid VIP is left alone: the user bought
+ * that time and only a refund takes it back.
+ */
+async function endFreeFeatured(listingId: string) {
+  const now = new Date();
+  await db.featuredListing.updateMany({
+    where: { listingId, source: { not: "PAID" }, startsAt: { lte: now }, endsAt: { gt: now } },
+    data: { endsAt: now },
+  });
 }
 
 /**
@@ -308,15 +321,29 @@ async function removeObjects(objects: { key: string; url: string }[]) {
 
 // ───────────── images ─────────────
 
+/**
+ * New or removed photos change what moderation approved, so a live listing
+ * goes back to review, the same as a text edit. Reordering does not.
+ */
+async function requeueAfterPhotoChange(actor: Actor, listing: { id: string; status: string }) {
+  if (actor.role === "ADMIN" || listing.status !== "PUBLISHED") return false;
+  const res = await db.listing.updateMany({
+    where: { id: listing.id, status: "PUBLISHED" },
+    data: { status: "PENDING_REVIEW", submittedAt: new Date(), rejectionReason: null },
+  });
+  return res.count > 0;
+}
+
 export async function addListingImage(actor: Actor, listingId: string, file: { buffer: Buffer; type: string }) {
-  await loadOwned(actor, listingId);
+  const listing = await loadOwned(actor, listingId);
   const count = await db.listingImage.count({ where: { listingId } });
   if (count >= MAX_IMAGES) throw new ServiceError("too_many_images");
   const processed = await processImage(file.buffer, file.type);
   const key = objectKey("listings", listingId);
   const stored = await storage().put(key, processed.buffer, processed.mimeType);
+  let image;
   try {
-    return await db.listingImage.create({
+    image = await db.listingImage.create({
       data: {
         listingId,
         storageKey: stored.key,
@@ -333,19 +360,22 @@ export async function addListingImage(actor: Actor, listingId: string, file: { b
     await removeObjects([stored]); // never leave an orphaned file behind
     throw err;
   }
+  return { image, requeued: await requeueAfterPhotoChange(actor, listing) };
 }
 
 export async function removeListingImage(actor: Actor, listingId: string, imageId: string) {
   const listing = await loadOwned(actor, listingId);
   const image = await db.listingImage.findFirst({ where: { id: imageId, listingId } });
   if (!image) throw new ServiceError("not_found");
-  if (listing.status === "PUBLISHED" && listing._count.images <= 1) throw new ServiceError("needs_image");
+  // A listing that is live or waiting for review must keep at least one photo.
+  if ((listing.status === "PUBLISHED" || listing.status === "PENDING_REVIEW") && listing._count.images <= 1) throw new ServiceError("needs_image");
   await db.$transaction(async (tx) => {
     await tx.listingImage.delete({ where: { id: imageId } });
     const rest = await tx.listingImage.findMany({ where: { listingId }, orderBy: { position: "asc" }, select: { id: true } });
     for (const [i, img] of rest.entries()) await tx.listingImage.update({ where: { id: img.id }, data: { position: i } });
   });
   await removeObjects([{ key: image.storageKey, url: image.url }]);
+  return { requeued: await requeueAfterPhotoChange(actor, listing) };
 }
 
 export async function reorderListingImages(actor: Actor, listingId: string, orderedIds: string[]) {

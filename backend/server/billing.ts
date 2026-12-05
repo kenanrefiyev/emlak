@@ -216,7 +216,9 @@ export async function adminSetPaymentStatus(admin: Actor, paymentId: string, sta
     await tx.payment.update({ where: { id: paymentId }, data: { status, note: note.trim().slice(0, 300) || p.note, confirmedById: admin.id } });
     const now = new Date();
     if (status === "REFUNDED" && p.listingId && p.purpose === "VIP") {
-      await tx.featuredListing.updateMany({ where: { paymentId, endsAt: { gt: now } }, data: { endsAt: now } });
+      // A period still queued behind another one is collapsed to zero length, never left ending before it starts.
+      await tx.featuredListing.updateMany({ where: { paymentId, startsAt: { lte: now }, endsAt: { gt: now } }, data: { endsAt: now } });
+      await tx.featuredListing.updateMany({ where: { paymentId, startsAt: { gt: now } }, data: { startsAt: now, endsAt: now } });
     }
     if (status === "REFUNDED" && p.listingId && p.purpose === "LISTING_FEE") {
       // The listing is no longer paid for: it leaves the public site until paid again.
