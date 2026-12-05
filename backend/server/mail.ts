@@ -25,7 +25,11 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     await transport.sendMail({ from: process.env.MAIL_FROM || "Yuva <no-reply@localhost>", ...message });
     return { delivered: true, driver: "smtp" };
   }
-  if (process.env.NODE_ENV !== "test") {
+  if (process.env.NODE_ENV === "production") {
+    // Bodies carry one-time verify / password-reset links: never put them in
+    // production logs, where anyone with log access could take over accounts.
+    console.warn(`[mail:console] NOT SENT (set MAIL_DRIVER=smtp) subject=${JSON.stringify(message.subject)}`);
+  } else if (process.env.NODE_ENV !== "test") {
     console.info(`[mail:console] to=${message.to} subject=${JSON.stringify(message.subject)}\n${message.text}\n`);
   }
   return { delivered: false, driver: "console" };
