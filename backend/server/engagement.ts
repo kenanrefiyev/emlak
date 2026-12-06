@@ -10,6 +10,7 @@ import { publicListingWhere } from "@/server/listings/queries";
 import { publicRoommateWhere } from "@/server/roommates/queries";
 import { recordListingEvent, type Actor } from "@/server/listings/service";
 import { notify } from "@/server/notifications";
+import { assertEmailVerified } from "@/server/auth/verified";
 import type { AppLocale } from "@/i18n/routing";
 
 const HOUR = 3_600_000;
@@ -88,6 +89,7 @@ export async function createContactRequest(
     recipientId = r.ownerId;
   }
   if (recipientId === sender.id) throw new ServiceError("own_item");
+  await assertEmailVerified(sender);
 
   const existing = await db.contactRequest.findFirst({
     where: { senderId: sender.id, status: "PENDING", ...(listingId ? { listingId } : { roommateAdId }) },

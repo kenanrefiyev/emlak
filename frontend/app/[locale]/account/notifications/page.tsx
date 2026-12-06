@@ -1,5 +1,6 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Bell, CheckCircle2, Inbox, Search, XCircle } from "lucide-react";
+import { Bell, BadgeCheck, CheckCircle2, Clock, CreditCard, Inbox, Search, XCircle } from "lucide-react";
+import type { NotificationType } from "@/generated/prisma/client";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { requireUser } from "@/server/auth/current";
@@ -7,7 +8,7 @@ import { markNotificationsRead, notificationsFor } from "@/server/notifications"
 import { formatDate } from "@/lib/format";
 import { EmptyState } from "@/components/site/section";
 
-type Data = { name?: string; search?: string; titles?: Record<string, string> };
+type Data = { name?: string; search?: string; titles?: Record<string, string>; reason?: string; date?: string; purpose?: "fee" | "vip" };
 
 /** Picks the reader's language, then the original (keys marked with *), then anything. */
 function titleFor(titles: Record<string, string> | undefined, locale: AppLocale) {
@@ -25,7 +26,17 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   // Shown as unread this once, then marked read (same pattern as /account/requests).
   await markNotificationsRead(user.id);
 
-  const icon = { INQUIRY_RECEIVED: Inbox, INQUIRY_ACCEPTED: CheckCircle2, INQUIRY_DECLINED: XCircle, SEARCH_MATCH: Search } as const;
+  const icon: Record<NotificationType, typeof Bell> = {
+    INQUIRY_RECEIVED: Inbox,
+    INQUIRY_ACCEPTED: CheckCircle2,
+    INQUIRY_DECLINED: XCircle,
+    SEARCH_MATCH: Search,
+    AD_APPROVED: BadgeCheck,
+    AD_REJECTED: XCircle,
+    AD_EXPIRING: Clock,
+    PAYMENT_CONFIRMED: CreditCard,
+  };
+  const muted = new Set<NotificationType>(["INQUIRY_DECLINED", "AD_REJECTED"]);
 
   return (
     <div>
@@ -43,18 +54,21 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
             const d = (n.data ?? {}) as Data;
             const Icon = icon[n.type];
             const title = titleFor(d.titles, locale);
-            const text =
-              n.type === "SEARCH_MATCH"
-                ? t("searchMatch", { search: d.search ?? "", title })
-                : n.type === "INQUIRY_RECEIVED"
-                  ? t("inquiryReceived", { name: d.name ?? "", title })
-                  : n.type === "INQUIRY_ACCEPTED"
-                    ? t("inquiryAccepted", { name: d.name ?? "", title })
-                    : t("inquiryDeclined", { name: d.name ?? "", title });
+            const name = d.name ?? "";
+            const text = {
+              SEARCH_MATCH: () => t("searchMatch", { search: d.search ?? "", title }),
+              INQUIRY_RECEIVED: () => t("inquiryReceived", { name, title }),
+              INQUIRY_ACCEPTED: () => t("inquiryAccepted", { name, title }),
+              INQUIRY_DECLINED: () => t("inquiryDeclined", { name, title }),
+              AD_APPROVED: () => t("adApproved", { title }),
+              AD_REJECTED: () => t("adRejected", { title, reason: d.reason ?? "" }),
+              AD_EXPIRING: () => t("adExpiring", { title, date: d.date ? formatDate(new Date(d.date), locale) : "" }),
+              PAYMENT_CONFIRMED: () => t(d.purpose === "vip" ? "paymentVip" : "paymentFee", { title }),
+            }[n.type]();
             return (
               <li key={n.id}>
                 <Link href={n.href} className="flex items-start gap-3 rounded-lg px-2 py-3.5 hover:bg-mist">
-                  <Icon className={`mt-0.5 size-5 shrink-0 ${n.type === "INQUIRY_DECLINED" ? "text-ink-3" : "text-brand"}`} aria-hidden />
+                  <Icon className={`mt-0.5 size-5 shrink-0 ${muted.has(n.type) ? "text-ink-3" : "text-brand"}`} aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className={`block text-[0.9375rem] ${n.readAt ? "" : "font-semibold"}`}>{text}</span>
                     <span className="text-xs text-ink-3">{formatDate(n.createdAt, locale)}</span>

@@ -1068,7 +1068,8 @@
     "phone_required": "Əvvəlcə profilə telefon nömrəsi əlavə edin.",
     "payment_required": "Bu elanın dərci ödənişlidir — ödəniş səhifəsinə keçin.",
     "vip_disabled": "VIP satışı hazırda dayandırılıb.",
-    "vip_not_live": "Yalnız aktiv (dərc olunmuş) elan VIP edilə bilər."
+    "vip_not_live": "Yalnız aktiv (dərc olunmuş) elan VIP edilə bilər.",
+    "email_unverified": "Əvvəlcə e-poçtunuzu təsdiqləyin. Təsdiq linkini kabinetdəki bannerdən yenidən göndərə bilərsiniz."
   },
   "emails": {
     "verifySubject": "Yuva: e-poçtunuzu təsdiqləyin",
@@ -1076,7 +1077,16 @@
     "resetSubject": "Yuva: şifrənin bərpası",
     "resetBody": "Salam!\n\nŞifrəni yeniləmək üçün linkə keçin (1 saat etibarlıdır):\n{link}\n\nSorğunu siz göndərməmisinizsə, bu məktuba məhəl qoymayın.",
     "contactSubject": "Yuva: elanınıza yeni sorğu",
-    "contactBody": "Salam!\n\n{name} elanınızla bağlı sorğu göndərdi. Sorğunu oxumaq və cavab vermək üçün:\n{link}"
+    "contactBody": "Salam!\n\n{name} elanınızla bağlı sorğu göndərdi. Sorğunu oxumaq və cavab vermək üçün:\n{link}",
+    "adApprovedSubject": "Yuva: elanınız dərc olundu",
+    "adApprovedBody": "Salam!\n\n\"{title}\" elanınız yoxlanışdan keçdi və artıq saytda görünür:\n{link}",
+    "adRejectedSubject": "Yuva: elanınız rədd edildi",
+    "adRejectedBody": "Salam!\n\n\"{title}\" elanınız yoxlanışdan keçmədi.\nSəbəb: {reason}\n\nDüzəldib yenidən göndərmək üçün:\n{link}",
+    "adExpiringSubject": "Yuva: elanınızın müddəti bitir",
+    "adExpiringBody": "Salam!\n\n\"{title}\" elanınızın müddəti {date} tarixində bitir. Görünməyə davam etməsi üçün onu yeniləyin:\n{link}",
+    "paymentSubject": "Yuva: ödənişiniz təsdiqləndi",
+    "paymentFeeBody": "Salam!\n\n\"{title}\" elanı üçün ödənişiniz təsdiqləndi. Elan yoxlanışa göndərildi.\n\nÖdənişin təfərrüatı:\n{link}",
+    "paymentVipBody": "Salam!\n\n\"{title}\" elanı üçün VIP ödənişiniz təsdiqləndi, elan artıq önə çıxarılır.\n\nÖdənişin təfərrüatı:\n{link}"
   },
   "notFound": {
     "title": "Səhifə tapılmadı",
@@ -1706,7 +1716,7 @@
   },
   "notifications": {
     "title": "Bildirişlər",
-    "lead": "Gələn sorğular, sorğularınıza cavablar və saxlanılmış axtarışlarınıza uyğun yeni elanlar.",
+    "lead": "Sorğular, elanlarınızın yoxlanışı, ödənişlər, bitən elanlar və saxlanılmış axtarışlarınıza uyğun yeni elanlar.",
     "emptyTitle": "Hələ bildiriş yoxdur",
     "emptyBody": "Axtarışı yadda saxlayın — uyğun yeni elan dərc olunanda burada görəcəksiniz.",
     "manageSearches": "Saxlanılmış axtarışlar",
@@ -1715,7 +1725,12 @@
     "inquiryReceived": "{name} sizə sorğu göndərdi: {title}",
     "inquiryAccepted": "{name} sorğunuzu qəbul etdi: {title}",
     "inquiryDeclined": "{name} sorğunuzu rədd etdi: {title}",
-    "channelNote": "Bildirişlər yalnız saytda göstərilir. Yeni sorğular haqqında e-poçt da göndərilir."
+    "adApproved": "Elanınız dərc olundu: {title}",
+    "adRejected": "Elanınız rədd edildi: {title}. Səbəb: {reason}",
+    "adExpiring": "Elanınızın müddəti {date} bitir: {title}. Yeniləməyi unutmayın.",
+    "paymentFee": "Ödəniş təsdiqləndi — elan haqqı: {title}",
+    "paymentVip": "Ödəniş təsdiqləndi — VIP: {title}",
+    "channelNote": "Bildirişlər saytda göstərilir və e-poçtla da göndərilir."
   },
   "currency": {
     "label": "Valyuta",

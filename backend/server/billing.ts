@@ -4,6 +4,7 @@ import { ServiceError } from "@/server/errors";
 import { audit } from "@/server/audit";
 import { getSettings, type Settings } from "@/server/settings";
 import { activeSubscription } from "@/server/agents";
+import { noticePaymentConfirmed } from "@/server/owner-notices";
 import type { Actor } from "@/server/listings/service";
 import type { ListingFeeStatus, Prisma } from "@/generated/prisma/client";
 
@@ -167,7 +168,8 @@ type Confirmation = { adminId: string; note?: string } | { provider: string; pro
  * Idempotent: confirming a paid payment again changes nothing.
  */
 export async function markPaymentPaid(paymentId: string, by: Confirmation) {
-  return db.$transaction(async (tx) => {
+  let newlyPaid = false;
+  const result = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "payments" WHERE "id" = ${paymentId} FOR UPDATE`;
     const p = await tx.payment.findUnique({ where: { id: paymentId } });
     if (!p) throw new ServiceError("not_found");
@@ -201,8 +203,12 @@ export async function markPaymentPaid(paymentId: string, by: Confirmation) {
       });
     }
     await audit("adminId" in by ? by.adminId : null, "payment.paid", "payment", paymentId, { purpose: p.purpose, amount: p.amount, listingId: p.listingId }, tx);
+    newlyPaid = true;
     return updated;
   });
+  // Told once, after the commit; a repeated confirmation (provider retry) stays silent.
+  if (newlyPaid) await noticePaymentConfirmed(result);
+  return result;
 }
 
 /** Admin: mark a payment failed, cancelled or refunded. A refund also takes back what it bought. */

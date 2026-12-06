@@ -1068,7 +1068,8 @@
     "phone_required": "Add a phone number to your profile first.",
     "payment_required": "Publishing this listing has a fee — continue to payment.",
     "vip_disabled": "VIP sales are paused right now.",
-    "vip_not_live": "Only an active (published) listing can be made VIP."
+    "vip_not_live": "Only an active (published) listing can be made VIP.",
+    "email_unverified": "Please confirm your email first. You can resend the confirmation link from the banner in your account."
   },
   "emails": {
     "verifySubject": "Yuva: confirm your email",
@@ -1076,7 +1077,16 @@
     "resetSubject": "Yuva: reset your password",
     "resetBody": "Hello!\n\nFollow this link to set a new password (valid for 1 hour):\n{link}\n\nIf you didn't ask for this, please ignore this email.",
     "contactSubject": "Yuva: new request about your ad",
-    "contactBody": "Hello!\n\n{name} sent a request about your ad. Read and reply here:\n{link}"
+    "contactBody": "Hello!\n\n{name} sent a request about your ad. Read and reply here:\n{link}",
+    "adApprovedSubject": "Yuva: your listing is live",
+    "adApprovedBody": "Hello!\n\nYour listing \"{title}\" passed review and is now visible on the site:\n{link}",
+    "adRejectedSubject": "Yuva: your listing was rejected",
+    "adRejectedBody": "Hello!\n\nYour listing \"{title}\" did not pass review.\nReason: {reason}\n\nTo fix it and send it again:\n{link}",
+    "adExpiringSubject": "Yuva: your listing is about to expire",
+    "adExpiringBody": "Hello!\n\nYour listing \"{title}\" expires on {date}. Renew it to keep it visible:\n{link}",
+    "paymentSubject": "Yuva: payment confirmed",
+    "paymentFeeBody": "Hello!\n\nYour payment for the listing \"{title}\" is confirmed. The listing has been sent for review.\n\nPayment details:\n{link}",
+    "paymentVipBody": "Hello!\n\nYour VIP payment for the listing \"{title}\" is confirmed; the listing is now promoted.\n\nPayment details:\n{link}"
   },
   "notFound": {
     "title": "Page not found",
@@ -1706,7 +1716,7 @@
   },
   "notifications": {
     "title": "Notifications",
-    "lead": "Incoming requests, replies to your requests and new listings that match your saved searches.",
+    "lead": "Requests, reviews of your listings, payments, expiring listings and new listings matching your saved searches.",
     "emptyTitle": "No notifications yet",
     "emptyBody": "Save a search — when a matching listing is published, you'll see it here.",
     "manageSearches": "Saved searches",
@@ -1715,7 +1725,12 @@
     "inquiryReceived": "{name} sent you a request: {title}",
     "inquiryAccepted": "{name} accepted your request: {title}",
     "inquiryDeclined": "{name} declined your request: {title}",
-    "channelNote": "Notifications are shown on the site only. New requests are also sent by email."
+    "adApproved": "Your listing is live: {title}",
+    "adRejected": "Your listing was rejected: {title}. Reason: {reason}",
+    "adExpiring": "Your listing expires on {date}: {title}. Remember to renew it.",
+    "paymentFee": "Payment confirmed — listing fee: {title}",
+    "paymentVip": "Payment confirmed — VIP: {title}",
+    "channelNote": "Notifications are shown on the site and also sent by email."
   },
   "currency": {
     "label": "Currency",

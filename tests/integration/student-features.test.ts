@@ -16,6 +16,7 @@ import { searchListings, searchMapPoints } from "@/server/listings/queries";
 import { createRoommateAd, moderateRoommateAd, parseRoommateInput } from "@/server/roommates/service";
 import { createContactRequest, createSavedSearch, respondToContact, setSavedRoommate } from "@/server/engagement";
 import { notifySearchMatches } from "@/server/notifications";
+import { noticeExpiringAds } from "@/server/owner-notices";
 import { ownerListings, parseListingFilter } from "@/server/dashboard";
 import { parseListingFilters } from "@/lib/search/listing-filters";
 
@@ -195,6 +196,46 @@ describe("notifications", () => {
     await respondToContact(landlord.id, req.id, true);
     const answer = await db.notification.findFirst({ where: { userId: student.id, dedupeKey: `response:${req.id}` } });
     expect(answer?.type).toBe("INQUIRY_ACCEPTED");
+  });
+
+  it("tells the owner when a listing is approved or rejected, with the reason", async () => {
+    const id = await publishedListing({ title: `${TITLE} yoxlanış` }, landlord);
+    const approved = await db.notification.findFirst({ where: { userId: landlord.id, type: "AD_APPROVED", href: `/listings/${id}` } });
+    expect(approved).not.toBeNull();
+    await db.listing.update({ where: { id }, data: { status: "PENDING_REVIEW" } });
+    await moderateListing(admin, id, "reject", "Şəkillər elana uyğun deyil");
+    const rejected = await db.notification.findFirst({ where: { userId: landlord.id, type: "AD_REJECTED", href: `/dashboard/listings/${id}/edit` } });
+    expect((rejected?.data as { reason?: string })?.reason).toBe("Şəkillər elana uyğun deyil");
+  });
+
+  it("announces an ad expiring soon once per end date", async () => {
+    const id = await publishedListing({ title: `${TITLE} bitir` }, landlord);
+    await db.listing.update({ where: { id }, data: { expiresAt: new Date(Date.now() + 2 * 86_400_000) } });
+    await noticeExpiringAds();
+    await noticeExpiringAds();
+    expect(await db.notification.count({ where: { userId: landlord.id, type: "AD_EXPIRING", dedupeKey: { startsWith: `expiring:listing:${id}:` } } })).toBe(1);
+  });
+});
+
+describe("email verification", () => {
+  it("is required to publish or contact only when email can actually be delivered", async () => {
+    const fresh = await makeUser("sf-unverified", "OWNER");
+    const { id } = await createListing(fresh, parseListingInput(listingRaw({ title: `${TITLE} təsdiqsiz` })));
+    const jpeg = await sharp({ create: { width: 800, height: 600, channels: 3, background: "#88aacc" } }).jpeg().toBuffer();
+    await addListingImage(fresh, id, { buffer: jpeg, type: "image/jpeg" });
+    const saved = { driver: process.env.MAIL_DRIVER, url: process.env.SMTP_URL };
+    process.env.MAIL_DRIVER = "smtp";
+    process.env.SMTP_URL = "smtp://127.0.0.1:1";
+    try {
+      await expectCode(submitListing(fresh, id), "email_unverified");
+    } finally {
+      process.env.MAIL_DRIVER = saved.driver;
+      process.env.SMTP_URL = saved.url;
+      if (saved.driver === undefined) delete process.env.MAIL_DRIVER;
+      if (saved.url === undefined) delete process.env.SMTP_URL;
+    }
+    // Without a mail channel nobody could verify, so publishing stays open.
+    await submitListing(fresh, id);
   });
 });
 

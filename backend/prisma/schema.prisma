@@ -1067,6 +1067,10 @@ enum NotificationType {
   INQUIRY_ACCEPTED
   INQUIRY_DECLINED
   SEARCH_MATCH
+  AD_APPROVED // a listing or roommate ad passed moderation
+  AD_REJECTED // a listing or roommate ad was rejected (data.reason)
+  AD_EXPIRING // a published listing or roommate ad expires within a few days
+  PAYMENT_CONFIRMED // a payment was marked paid
 }
 
 // In-app notifications (no push). Text is rendered from `type` + `data` in the

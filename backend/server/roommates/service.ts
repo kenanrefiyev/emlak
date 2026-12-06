@@ -8,6 +8,8 @@ import { fieldErrorsOf, V } from "@/lib/validation/helpers";
 import { PRICE_MAX, PRICE_MIN } from "@/lib/domain";
 import { amountScale } from "@/lib/money";
 import type { Actor } from "@/server/listings/service";
+import { assertEmailVerified } from "@/server/auth/verified";
+import { noticeModeration } from "@/server/owner-notices";
 
 const MAX_ACTIVE_ADS = 3;
 
@@ -81,6 +83,7 @@ export async function createRoommateAd(actor: Actor, input: RoommateInput) {
   const preferred = input.type === "SEEKING_PARTNER" ? [...new Set(input.preferredDistrictIds)] : [];
   const currency = await assertReferences(data, preferred);
   await assertNotDuplicate(actor, input);
+  await assertEmailVerified(actor);
   const active = await db.roommateAd.count({ where: { ownerId: actor.id, status: { in: ["PENDING_REVIEW", "PUBLISHED"] } } });
   if (active >= MAX_ACTIVE_ADS) throw new ServiceError("quota");
   return db.roommateAd.create({
@@ -135,6 +138,7 @@ export async function renewRoommateAd(actor: Actor, id: string) {
     return { requeued: false };
   }
   if (!["PUBLISHED", "CLOSED", "ARCHIVED"].includes(ad.status)) throw new ServiceError("bad_status");
+  await assertEmailVerified(actor);
   const active = await db.roommateAd.count({ where: { ownerId: ad.ownerId, status: { in: ["PENDING_REVIEW", "PUBLISHED"] }, id: { not: id } } });
   if (active >= MAX_ACTIVE_ADS) throw new ServiceError("quota");
   await db.roommateAd.update({ where: { id }, data: { status: "PENDING_REVIEW", submittedAt: now, closedAt: null } });
@@ -171,4 +175,5 @@ export async function moderateRoommateAd(admin: Actor, id: string, decision: "ap
     }
     await audit(admin.id, `roommate.${decision}`, "roommate_ad", id, { from: ad.status, reason: reason ?? null }, tx);
   });
+  await noticeModeration({ kind: "roommate", id }, decision, reason, now);
 }

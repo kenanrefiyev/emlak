@@ -11,6 +11,8 @@ import { AVAILABILITY, CONFIRM_STALE_DAYS, MAX_IMAGES, type Availability } from 
 import { universityNearness } from "@/lib/baku-geo";
 import { listingInputSchema, normalizeListingInput, type ListingInput } from "@/lib/validation/listing";
 import { fieldErrorsOf } from "@/lib/validation/helpers";
+import { assertEmailVerified } from "@/server/auth/verified";
+import { noticeModeration } from "@/server/owner-notices";
 import type { Locale, Prisma, Role } from "@/generated/prisma/client";
 
 export interface Actor {
@@ -272,6 +274,7 @@ export async function submitListing(actor: Actor, id: string): Promise<Settlemen
   const listing = await loadOwned(actor, id);
   if (!["DRAFT", "REJECTED"].includes(listing.status)) throw new ServiceError("bad_status");
   if (listing._count.images === 0) throw new ServiceError("needs_image");
+  await assertEmailVerified(actor);
   await assertQuota(actor, id, listing.feeStatus);
   // Submitting is the owner saying the listing is current.
   return enterReview(actor, id, ["DRAFT", "REJECTED"]);
@@ -344,6 +347,7 @@ export async function renewListing(actor: Actor, id: string) {
   }
   if (!["PUBLISHED", "RENTED", "ARCHIVED"].includes(listing.status)) throw new ServiceError("bad_status");
   if (listing._count.images === 0) throw new ServiceError("needs_image");
+  await assertEmailVerified(actor);
   await assertQuota(actor, id, listing.feeStatus);
   const settled = await enterReview(actor, id, ["PUBLISHED", "RENTED", "ARCHIVED"], { rentedAt: null, availability: "AVAILABLE" });
   return settled.paymentRequired ? { requeued: false, ...settled } : { requeued: true, paymentRequired: false as const };
@@ -456,6 +460,7 @@ export async function moderateListing(admin: Actor, id: string, decision: "appro
     }
     await audit(admin.id, `listing.${decision}`, "listing", id, { from: listing.status, reason: reason ?? null }, tx);
   });
+  await noticeModeration({ kind: "listing", id }, decision, reason, now);
   // Saved-search alerts must never make moderation fail.
   if (decision === "approve") await notifySearchMatches(id).catch(() => undefined);
 }
