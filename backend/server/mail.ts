@@ -1,4 +1,5 @@
 import "server-only";
+import { siteUrl } from "@/lib/seo";
 
 export interface MailMessage {
   to: string;
@@ -40,5 +41,5 @@ export function mailConfigured() {
 }
 
 export function appUrl(path = "") {
-  return `${(process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "")}${path}`;
+  return `${siteUrl()}${path}`;
 }

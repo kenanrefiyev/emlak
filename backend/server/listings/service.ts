@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { db } from "@/server/db";
 import { ServiceError } from "@/server/errors";
 import { audit } from "@/server/audit";
@@ -391,18 +392,25 @@ export async function addListingImage(actor: Actor, listingId: string, file: { b
   const stored = await storage().put(key, processed.buffer, processed.mimeType);
   let image;
   try {
-    image = await db.listingImage.create({
-      data: {
-        listingId,
-        storageKey: stored.key,
-        url: stored.url,
-        width: processed.width,
-        height: processed.height,
-        sizeBytes: processed.buffer.byteLength,
-        mimeType: processed.mimeType,
-        position: count,
-      },
-      select: { id: true, url: true, width: true, height: true, position: true },
+    // Parallel uploads are serialised on the listing row, so the limit holds
+    // and each photo gets the next free position.
+    image = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "listings" WHERE "id" = ${listingId} FOR UPDATE`;
+      const last = await tx.listingImage.aggregate({ where: { listingId }, _count: { _all: true }, _max: { position: true } });
+      if (last._count._all >= MAX_IMAGES) throw new ServiceError("too_many_images");
+      return tx.listingImage.create({
+        data: {
+          listingId,
+          storageKey: stored.key,
+          url: stored.url,
+          width: processed.width,
+          height: processed.height,
+          sizeBytes: processed.buffer.byteLength,
+          mimeType: processed.mimeType,
+          position: (last._max.position ?? -1) + 1,
+        },
+        select: { id: true, url: true, width: true, height: true, position: true },
+      });
     });
   } catch (err) {
     await removeObjects([stored]); // never leave an orphaned file behind
@@ -461,8 +469,17 @@ export async function moderateListing(admin: Actor, id: string, decision: "appro
     await audit(admin.id, `listing.${decision}`, "listing", id, { from: listing.status, reason: reason ?? null }, tx);
   });
   await noticeModeration({ kind: "listing", id }, decision, reason, now);
-  // Saved-search alerts must never make moderation fail.
-  if (decision === "approve") await notifySearchMatches(id).catch(() => undefined);
+  if (decision === "approve") {
+    // Matching every saved search can take a while: done after the response,
+    // so the admin never waits. Alerts must never make moderation fail.
+    const alert = () => notifySearchMatches(id).then(() => undefined, (err) => console.error("[search alerts]", err));
+    try {
+      after(alert);
+    } catch {
+      // Outside a request (scripts, tests): run inline.
+      await alert();
+    }
+  }
 }
 
 export async function setListingVerified(admin: Actor, id: string, verified: boolean) {

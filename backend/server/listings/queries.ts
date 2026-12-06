@@ -247,16 +247,47 @@ const placeFields = { slug: true, latitude: true, longitude: true } as const;
 const districtPlaceSelect = { select: { ...placeFields, city: { select: { latitude: true, longitude: true } } } } as const;
 
 /**
+ * Narrows listings to those whose own area (metro station, else neighborhood,
+ * exactly as ownAreaPosition decides) is within UNIVERSITY_RADIUS_KM of
+ * `center`. Areas are few, so they are measured here and the database gets a
+ * plain id filter instead of every listing being loaded and measured.
+ */
+async function nearAreaWhere(center: LatLng): Promise<Prisma.ListingWhereInput> {
+  const [metros, hoods] = await Promise.all([
+    db.metroStation.findMany({ select: { id: true, ...placeFields } }),
+    db.neighborhood.findMany({ select: { id: true, ...placeFields } }),
+  ]);
+  const nearMetro: string[] = [];
+  const unplacedMetro: string[] = [];
+  for (const m of metros) {
+    const at = ownAreaPosition({ metroStation: m });
+    if (!at) unplacedMetro.push(m.id);
+    else if (distanceKm(center, at) <= UNIVERSITY_RADIUS_KM) nearMetro.push(m.id);
+  }
+  const nearHood = hoods.filter((h) => {
+    const at = ownAreaPosition({ neighborhood: h });
+    return at && distanceKm(center, at) <= UNIVERSITY_RADIUS_KM;
+  }).map((h) => h.id);
+  return {
+    OR: [
+      { metroStationId: { in: nearMetro } },
+      { AND: [{ OR: [{ metroStationId: null }, { metroStationId: { in: unplacedMetro } }] }, { neighborhoodId: { in: nearHood } }] },
+    ],
+  };
+}
+
+/**
  * Listings matching `where` whose own area lies within UNIVERSITY_RADIUS_KM of
  * `center`, nearest first. Positions are area-level (metro station or
  * neighborhood); listings with only a district are left out because their
- * distance cannot be judged. Capped at 3000 candidates.
+ * distance cannot be judged. The radius is applied in the database first, so
+ * the cap below is only a safety net.
  */
 async function listingsNearPoint(center: LatLng, where: Prisma.ListingWhereInput) {
   const rows = await db.listing.findMany({
-    where,
+    where: { AND: [where, await nearAreaWhere(center)] },
     orderBy: { publishedAt: "desc" },
-    take: 3000,
+    take: 10_000,
     select: { id: true, monthlyRent: true, publishedAt: true, metroStation: { select: placeFields }, neighborhood: { select: placeFields } },
   });
   return rows
@@ -302,16 +333,28 @@ async function searchNearUniversity(f: ListingFilters & { university: string }, 
 
 /** Live listing counts within walking radius of each university, keyed by slug. */
 export async function countsNearUniversities(unis: { slug: string; latitude: number | null; longitude: number | null }[], segment?: Segment) {
-  const rows = await db.listing.findMany({
+  // Counted per area in the database (a few hundred groups), not per listing in memory.
+  const grouped = await db.listing.groupBy({
+    by: ["metroStationId", "neighborhoodId"],
     where: { AND: [publicListingWhere(), segment ? { category: { in: [...SEGMENTS[segment]] } } : {}] },
-    take: 3000,
-    select: { metroStation: { select: placeFields }, neighborhood: { select: placeFields } },
+    _count: { _all: true },
   });
-  const spots = rows.map(ownAreaPosition).filter((p): p is LatLng => p !== null);
+  const [metros, hoods] = await Promise.all([
+    db.metroStation.findMany({ select: { id: true, ...placeFields } }),
+    db.neighborhood.findMany({ select: { id: true, ...placeFields } }),
+  ]);
+  const metroById = new Map(metros.map((m) => [m.id, m]));
+  const hoodById = new Map(hoods.map((h) => [h.id, h]));
+  const spots = grouped
+    .map((g) => ({
+      at: ownAreaPosition({ metroStation: g.metroStationId ? metroById.get(g.metroStationId) : null, neighborhood: g.neighborhoodId ? hoodById.get(g.neighborhoodId) : null }),
+      n: g._count._all,
+    }))
+    .filter((s): s is { at: LatLng; n: number } => s.at !== null);
   return new Map(
     unis.map((u) => {
       const c = universityPosition(u);
-      return [u.slug, c ? spots.filter((p) => distanceKm(c, p) <= UNIVERSITY_RADIUS_KM).length : 0] as const;
+      return [u.slug, c ? spots.reduce((sum, s) => sum + (distanceKm(c, s.at) <= UNIVERSITY_RADIUS_KM ? s.n : 0), 0) : 0] as const;
     }),
   );
 }
@@ -338,7 +381,7 @@ export async function searchMapPoints(f: ListingFilters, locale: AppLocale, segm
     center = uni ? universityPosition(uni) : null;
     if (!center) return { points: [] as MapPoint[], center, capped: false };
     const near = await listingsNearPoint(center, where);
-    where = { id: { in: near.map((r) => r.id).slice(0, 400) } };
+    where = { id: { in: near.map((r) => r.id).slice(0, 401) } };
   }
   const rows = await db.listing.findMany({
     where,

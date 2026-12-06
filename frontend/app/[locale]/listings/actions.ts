@@ -80,11 +80,21 @@ export async function recordImpressionsAction(listingIds: string[]) {
   const user = await getCurrentUser();
   const who = user?.id ?? (await clientIp());
   if (!(await rateLimit(`impr:batch:${who}`, 120, 3_600_000))) return;
-  const rows = await db.listing.findMany({ where: { id: { in: ids }, status: "PUBLISHED" }, select: { id: true, ownerId: true } });
-  for (const r of rows) {
-    if (r.ownerId === user?.id) continue;
-    if (await rateLimit(`impr:${r.id}:${who}`, 1, 6 * 3_600_000)) await recordListingEvent(r.id, "IMPRESSION", user?.id);
-  }
+  const rows = await db.listing.findMany({ where: { id: { in: ids }, status: "PUBLISHED", ...(user ? { ownerId: { not: user.id } } : {}) }, select: { id: true } });
+  if (!rows.length) return;
+  // One read and two batched writes for the whole page, not two queries per card.
+  const keyOf = (id: string) => `impr:${id}:${who}`;
+  const seen = await db.rateLimitHit.findMany({
+    where: { key: { in: rows.map((r) => keyOf(r.id)) }, createdAt: { gte: new Date(Date.now() - 6 * 3_600_000) } },
+    select: { key: true },
+  });
+  const counted = new Set(seen.map((h) => h.key));
+  const fresh = rows.filter((r) => !counted.has(keyOf(r.id)));
+  if (!fresh.length) return;
+  await db.$transaction([
+    db.rateLimitHit.createMany({ data: fresh.map((r) => ({ key: keyOf(r.id) })) }),
+    db.listingEvent.createMany({ data: fresh.map((r) => ({ listingId: r.id, type: "IMPRESSION" as const, userId: user?.id ?? null })) }),
+  ]).catch(() => undefined);
 }
 
 /** A click on a listing's WhatsApp link. Counted as a click, not as a contact. */

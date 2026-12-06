@@ -6,8 +6,21 @@ import { toPublicPath } from "@/i18n/paths";
 /** Shared when a page has no image of its own: the homepage hero photo. */
 const DEFAULT_SHARE_IMAGE = HERO_PHOTO.src;
 
+let warned = false;
+
+/**
+ * Public origin used in emails, sitemap and canonical links. APP_URL wins; on
+ * Vercel the project's production domain is the fallback, so a missing APP_URL
+ * never sends people to localhost.
+ */
 export function siteUrl() {
-  return (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+  const url = process.env.APP_URL || (vercel ? `https://${vercel}` : "http://localhost:3000");
+  if (!process.env.APP_URL && process.env.NODE_ENV === "production" && !warned) {
+    warned = true;
+    console.warn(`[config] APP_URL is not set; links use ${url}`);
+  }
+  return url.replace(/\/$/, "");
 }
 
 /** Absolute public URL of a route path in one language, e.g. ("/students", "az") → …/az/evler. */

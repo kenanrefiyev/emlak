@@ -583,6 +583,10 @@ model ListingTranslation {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   @@unique([listingId, locale])
+  // Trigram indexes let the text search (ILIKE '%…%') use an index instead of
+  // scanning every row; the pg_trgm extension is created by the migration.
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "listing_translations_title_trgm_idx")
+  @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "listing_translations_description_trgm_idx")
   @@map("listing_translations")
 }
 

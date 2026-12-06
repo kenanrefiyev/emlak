@@ -4,6 +4,7 @@ import type { AppLocale } from "@/i18n/routing";
 import { requireUser } from "@/server/auth/current";
 import { db } from "@/server/db";
 import { formatShortDate } from "@/lib/format";
+import { savedSearchSegment } from "@/server/notifications";
 import { EmptyState } from "@/components/site/section";
 import { OpButton } from "@/components/account/op-button";
 import { deleteSearchAction } from "@/app/[locale]/account/actions";
@@ -30,16 +31,21 @@ export default async function SearchesPage({ params }: { params: Promise<{ local
       ) : (
         <ul className="space-y-3">
           {searches.map((s) => {
-            const path = s.kind === "ROOMMATES" ? "/roommates" : "/students";
+            const params = new URLSearchParams(s.query);
+            const segment = savedSearchSegment(params);
+            params.delete("seg");
+            const query = params.toString();
+            const path = s.kind === "ROOMMATES" ? "/roommates" : segment === "family" ? "/family" : "/students";
+            const label = s.kind === "ROOMMATES" ? nav("roommates") : nav(segment);
             return (
               <li key={s.id} className="card flex flex-wrap items-center gap-3 p-4">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{s.name}</p>
                   <p className="truncate text-sm text-ink-3">
-                    {s.kind === "ROOMMATES" ? nav("roommates") : nav("students")} · {formatShortDate(s.createdAt, locale)}
+                    {label} · {formatShortDate(s.createdAt, locale)}
                   </p>
                 </div>
-                <Link href={s.query ? `${path}?${s.query}` : path} className="btn btn-primary btn-sm">
+                <Link href={query ? `${path}?${query}` : path} className="btn btn-primary btn-sm">
                   {t("searchesRun")}
                 </Link>
                 <OpButton action={deleteSearchAction} id={s.id} op="delete" label={c("delete")} variant="danger" />

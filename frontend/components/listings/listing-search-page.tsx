@@ -131,8 +131,12 @@ export async function ListingSearchPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Saved with the market so alerts stay in the country it was made in. */}
-          <SaveSearchButton kind="LISTINGS" query={listingFiltersToQuery({ ...scoped, page: 1 })} loggedIn={Boolean(user)} />
+          {/* Saved with the market and the page (seg), so alerts match what this page shows. */}
+          <SaveSearchButton
+            kind="LISTINGS"
+            query={[listingFiltersToQuery({ ...scoped, page: 1 }), segment === "family" ? "seg=family" : ""].filter(Boolean).join("&")}
+            loggedIn={Boolean(user)}
+          />
           <SearchToolbar
             sort={filters.sort}
             view={filters.view}

@@ -217,6 +217,29 @@ describe("notifications", () => {
   });
 });
 
+describe("photos", () => {
+  it("keeps the photo limit and distinct positions under parallel uploads", async () => {
+    const uploader = await makeUser("sf-photos", "OWNER");
+    const { id } = await createListing(uploader, parseListingInput(listingRaw({ title: `${TITLE} şəkillər` })));
+    const jpeg = await sharp({ create: { width: 640, height: 480, channels: 3, background: "#aa8866" } }).jpeg().toBuffer();
+    const results = await Promise.allSettled(Array.from({ length: 14 }, () => addListingImage(uploader, id, { buffer: jpeg, type: "image/jpeg" })));
+    const rows = await db.listingImage.findMany({ where: { listingId: id }, select: { position: true } });
+    expect(rows.length).toBe(12);
+    expect(new Set(rows.map((r) => r.position)).size).toBe(12);
+    expect(results.filter((r) => r.status === "rejected").length).toBe(2);
+  });
+});
+
+describe("saved searches by page", () => {
+  it("alerts a search saved on /family about a family flat, which /students would not show", async () => {
+    const family = await makeUser("sf-family");
+    const lessor = await makeUser("sf-lessor", "OWNER");
+    await createSavedSearch(family.id, { kind: "LISTINGS", name: "Ailə Yasamal", query: "district=yasamal&seg=family" });
+    const id = await publishedListing({ title: `${TITLE} ailə`, category: "FAMILY_APARTMENT", residentsCount: "0", availableSpaces: "1" }, lessor);
+    expect(await db.notification.count({ where: { userId: family.id, type: "SEARCH_MATCH", href: `/listings/${id}` } })).toBe(1);
+  });
+});
+
 describe("email verification", () => {
   it("is required to publish or contact only when email can actually be delivered", async () => {
     const fresh = await makeUser("sf-unverified", "OWNER");
