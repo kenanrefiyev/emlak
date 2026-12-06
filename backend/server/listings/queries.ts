@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { AppLocale } from "@/i18n/routing";
 import { nameOf, nameSelect } from "@/lib/i18n-data";
 import { UNIVERSITY_RADIUS_KM, approxPosition, distanceKm, ownAreaPosition, spread, universityNearness, universityPosition, type LatLng } from "@/lib/baku-geo";
-import { PAGE_SIZE, SEGMENTS, type Segment } from "@/lib/domain";
+import { PAGE_SIZE, SEGMENTS, WHOLE_UNIT_CATEGORIES, type Segment } from "@/lib/domain";
 import type { ListingFilters } from "@/lib/search/listing-filters";
 import { rentalCosts, type Total } from "@/lib/costs";
 import { listingInCity, listingInCountry } from "@/server/countries";
@@ -198,9 +198,15 @@ export function buildListingWhere(f: ListingFilters, segment?: Segment, now = ne
   if (f.district) and.push({ district: { slug: f.district } });
   if (f.neighborhood) and.push({ neighborhood: { slug: f.neighborhood } });
   if (f.metro) and.push({ metroStation: { slug: f.metro } });
-  if (f.priceMin !== undefined || f.priceMax !== undefined) and.push(priceRangeWhere(f.priceMin, f.priceMax, f.priceCurrency, rates));
+  if (f.priceMin !== undefined || f.priceMax !== undefined) {
+    and.push(priceRangeWhere(f.priceMin, f.priceMax, f.priceCurrency, rates));
+    // A short stay's price is for the whole 1–5 day stay, not a month: a monthly
+    // budget never matches it unless short stays were asked for.
+    if (f.rental !== "short") and.push({ rentalType: "LONG_TERM" });
+  }
   if (f.rooms) and.push({ rooms: f.rooms >= 4 ? { gte: 4 } : f.rooms });
-  if (f.spaces) and.push({ availableSpaces: { gte: f.spaces } });
+  // Free places are recorded for shared homes only; a whole flat is free as a whole, so it stays in.
+  if (f.spaces) and.push({ OR: [{ availableSpaces: { gte: f.spaces } }, { category: { in: [...WHOLE_UNIT_CATEGORIES] } }] });
   if (f.furnishing) and.push({ furnishing: f.furnishing });
   if (f.utilities === "included") and.push({ utilities: "INCLUDED" });
   if (f.utilities === "excluded") and.push({ utilities: { in: ["PARTLY", "NOT_INCLUDED"] } });
@@ -236,9 +242,16 @@ export function buildListingWhere(f: ListingFilters, segment?: Segment, now = ne
   return { AND: and };
 }
 
+/**
+ * Price order compares the dollar price (listings may be priced in different
+ * currencies) and puts monthly rentals before short stays, whose price is for
+ * a few days and would otherwise always look cheapest.
+ */
 function orderOf(sort: ListingFilters["sort"]): Prisma.ListingOrderByWithRelationInput[] {
-  if (sort === "price_asc") return [{ monthlyRent: "asc" }, { publishedAt: "desc" }];
-  if (sort === "price_desc") return [{ monthlyRent: "desc" }, { publishedAt: "desc" }];
+  if (sort === "price_asc" || sort === "price_desc") {
+    const dir = sort === "price_asc" ? "asc" : "desc";
+    return [{ rentalType: "asc" }, { sortPrice: { sort: dir, nulls: "last" } }, { monthlyRent: dir }, { publishedAt: "desc" }];
+  }
   return [{ publishedAt: "desc" }, { id: "desc" }];
 }
 
@@ -288,12 +301,27 @@ async function listingsNearPoint(center: LatLng, where: Prisma.ListingWhereInput
     where: { AND: [where, await nearAreaWhere(center)] },
     orderBy: { publishedAt: "desc" },
     take: 10_000,
-    select: { id: true, monthlyRent: true, publishedAt: true, metroStation: { select: placeFields }, neighborhood: { select: placeFields } },
+    select: {
+      id: true,
+      monthlyRent: true,
+      sortPrice: true,
+      rentalType: true,
+      publishedAt: true,
+      metroStation: { select: placeFields },
+      neighborhood: { select: placeFields },
+    },
   });
   return rows
     .map((r) => {
       const at = ownAreaPosition(r);
-      return { id: r.id, monthlyRent: r.monthlyRent, publishedAt: r.publishedAt, km: at ? distanceKm(center, at) : Infinity };
+      return {
+        id: r.id,
+        price: r.sortPrice,
+        monthlyRent: r.monthlyRent,
+        short: r.rentalType === "SHORT_TERM",
+        publishedAt: r.publishedAt,
+        km: at ? distanceKm(center, at) : Infinity,
+      };
     })
     .filter((r) => r.km <= UNIVERSITY_RADIUS_KM)
     .sort((a, b) => a.km - b.km || (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0));
@@ -312,8 +340,12 @@ async function searchNearUniversity(f: ListingFilters & { university: string }, 
   const center = uni ? universityPosition(uni) : null;
   if (!uni || !center) return { items: [], total: 0, page: 1, pageCount: 1 };
   const near = await listingsNearPoint(center, buildListingWhere(f, segment, new Date(), await ratesForFilters(f)));
-  if (f.sort === "price_asc") near.sort((a, b) => a.monthlyRent - b.monthlyRent || a.km - b.km);
-  if (f.sort === "price_desc") near.sort((a, b) => b.monthlyRent - a.monthlyRent || a.km - b.km);
+  if (f.sort === "price_asc" || f.sort === "price_desc") {
+    // Same order as orderOf: monthly rentals first, then the dollar price (unknown last).
+    const dir = f.sort === "price_asc" ? 1 : -1;
+    const price = (r: (typeof near)[number]) => r.price ?? (dir === 1 ? Infinity : -Infinity);
+    near.sort((a, b) => Number(a.short) - Number(b.short) || dir * (price(a) - price(b)) || dir * (a.monthlyRent - b.monthlyRent) || a.km - b.km);
+  }
   if (f.sort === "newest" && near.length) {
     // VIP listings first (nearest first among them), then everyone else by distance.
     const vip = new Set((await db.listing.findMany({ where: { AND: [{ id: { in: near.map((r) => r.id) } }, vipWhere()] }, select: { id: true } })).map((r) => r.id));

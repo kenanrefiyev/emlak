@@ -10,6 +10,7 @@ import {
   parseListingInput,
   setListingAvailability,
   submitListing,
+  updateListing,
   type Actor,
 } from "@/server/listings/service";
 import { searchListings, searchMapPoints } from "@/server/listings/queries";
@@ -237,6 +238,37 @@ describe("saved searches by page", () => {
     await createSavedSearch(family.id, { kind: "LISTINGS", name: "Ailə Yasamal", query: "district=yasamal&seg=family" });
     const id = await publishedListing({ title: `${TITLE} ailə`, category: "FAMILY_APARTMENT", residentsCount: "0", availableSpaces: "1" }, lessor);
     expect(await db.notification.count({ where: { userId: family.id, type: "SEARCH_MATCH", href: `/listings/${id}` } })).toBe(1);
+  });
+});
+
+describe("filter and posting logic", () => {
+  let poster: Actor & { name: string };
+  beforeAll(async () => {
+    poster = await makeUser("sf-logic", "OWNER");
+  });
+
+  it("keeps a rejected listing rejected on edit, so it is submitted with the usual checks", async () => {
+    const id = await publishedListing({ title: `${TITLE} rədd` }, poster);
+    await db.listing.update({ where: { id }, data: { status: "PENDING_REVIEW" } });
+    await moderateListing(admin, id, "reject", "Qiymət yanlışdır");
+    const { requeued } = await updateListing(poster, id, parseListingInput(listingRaw({ title: `${TITLE} rədd`, monthlyRent: "240" })));
+    expect(requeued).toBe(false);
+    expect((await db.listing.findUniqueOrThrow({ where: { id } })).status).toBe("REJECTED");
+    await submitListing(poster, id);
+    expect((await db.listing.findUniqueOrThrow({ where: { id } })).status).toBe("PENDING_REVIEW");
+    await moderateListing(admin, id, "approve");
+  });
+
+  it("keeps whole flats when filtering by free places", async () => {
+    const flat = await publishedListing({ title: `${TITLE} bütöv`, category: "ENTIRE_APARTMENT", rooms: "2" }, poster);
+    expect(await ids({ spaces: "2" })).toContain(flat);
+  });
+
+  it("does not match a short stay against a monthly budget unless short stays are asked for", async () => {
+    const stay = await publishedListing({ title: `${TITLE} günlük`, rentalType: "SHORT_TERM", rentalDays: "1", monthlyRent: "40" }, poster);
+    expect(await ids({ max: "300" })).not.toContain(stay);
+    expect(await ids({ max: "300", rental: "short" })).toContain(stay);
+    expect(await ids({})).toContain(stay);
   });
 });
 

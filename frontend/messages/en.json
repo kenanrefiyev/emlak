@@ -357,6 +357,7 @@
     "metro": "Metro",
     "university": "University",
     "price": "Monthly price ({currency})",
+    "priceStay": "Price per stay ({currency})",
     "priceMin": "Min",
     "priceMax": "Max",
     "rooms": "Rooms",

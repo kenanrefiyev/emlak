@@ -1,4 +1,5 @@
 import "server-only";
+import { refreshSortPrices } from "@/server/exchange-rates";
 import { after } from "next/server";
 import { db } from "@/server/db";
 import { ServiceError } from "@/server/errors";
@@ -147,6 +148,7 @@ export async function createListing(actor: Actor, input: ListingInput) {
     },
     select: { id: true },
   });
+  await refreshSortPrices(listing.id);
   return listing;
 }
 
@@ -191,6 +193,7 @@ export async function copyListing(actor: Actor, id: string) {
     },
     select: { id: true },
   });
+  await refreshSortPrices(created.id);
   return { copiedId: created.id };
 }
 
@@ -200,8 +203,10 @@ export async function updateListing(actor: Actor, id: string, input: ListingInpu
   const amenityIds = [...new Set(input.amenityIds)];
   await assertReferences(data, amenityIds);
 
-  // Edits to live or rejected listings go back to moderation; an admin edit does not.
-  const requeue = actor.role !== "ADMIN" && (current.status === "PUBLISHED" || current.status === "REJECTED");
+  // Edits to a live listing go back to moderation; an admin edit does not. A
+  // rejected listing stays rejected until the owner submits it, so it passes
+  // the same checks as any submission (photo, quota, verified email).
+  const requeue = actor.role !== "ADMIN" && current.status === "PUBLISHED";
 
   await db.$transaction(async (tx) => {
     await tx.listing.update({
@@ -234,6 +239,7 @@ export async function updateListing(actor: Actor, id: string, input: ListingInpu
     if (amenityIds.length) await tx.listingAmenity.createMany({ data: amenityIds.map((amenityId) => ({ listingId: id, amenityId })) });
     if (actor.role === "ADMIN" && current.ownerId !== actor.id) await audit(actor.id, "listing.edit", "listing", id, undefined, tx);
   });
+  await refreshSortPrices(id);
   return { requeued: requeue };
 }
 

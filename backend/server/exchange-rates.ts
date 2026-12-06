@@ -75,7 +75,21 @@ export async function refreshRates(fetchImpl: typeof fetch = fetch): Promise<Rat
   );
   const snapshot = { rates, updatedAt, fetchedAt };
   memory = { at: Date.now(), snapshot };
+  await refreshSortPrices();
   return snapshot;
+}
+
+/**
+ * Recomputes listings' dollar price for sorting (see Listing.sortPrice) from
+ * the stored rates: one listing after it is saved, or every listing whose
+ * value is out of date after the rates change.
+ */
+export async function refreshSortPrices(listingId?: string) {
+  if (listingId) {
+    await db.$executeRaw`UPDATE "listings" l SET "sort_price" = l."monthly_rent" / r."per_usd" FROM "exchange_rates" r WHERE r."currency" = l."currency" AND r."per_usd" > 0 AND l."id" = ${listingId}`;
+    return;
+  }
+  await db.$executeRaw`UPDATE "listings" l SET "sort_price" = l."monthly_rent" / r."per_usd" FROM "exchange_rates" r WHERE r."currency" = l."currency" AND r."per_usd" > 0 AND l."sort_price" IS DISTINCT FROM l."monthly_rent" / r."per_usd"`;
 }
 
 /** One refresh at a time per instance; failures are logged and backed off, never thrown. */

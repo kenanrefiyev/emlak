@@ -229,7 +229,8 @@ export function FilterForm({
       {showStudentFilters && inCity(universities).length > 0 && sel("uni", t("university"), inCity(universities), f.university)}
 
       <fieldset>
-        <legend className="label">{t("price", { currency: currencySymbol(priceCurrency) })}</legend>
+        {/* Monthly rent, or the whole-stay price when only short stays are shown (see buildListingWhere). */}
+        <legend className="label">{t(f.rental === "short" ? "priceStay" : "price", { currency: currencySymbol(priceCurrency) })}</legend>
         <input type="hidden" name="cur" value={priceCurrency} />
         <div className="grid grid-cols-2 gap-2">
           <div>

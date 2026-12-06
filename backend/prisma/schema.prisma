@@ -476,6 +476,10 @@ model Listing {
   // the whole `rentalDays` stay for a short-term one. One column keeps price
   // filters and sorting working across both.
   monthlyRent     Int            @map("monthly_rent")
+  // `monthlyRent` in US dollars at the stored exchange rates, so price sorting
+  // compares listings priced in different currencies. Kept current by
+  // refreshSortPrices (on save, after every rate refresh and daily).
+  sortPrice       Float?         @map("sort_price")
   // For shared homes / rooms: price is per place (true) or for the whole unit.
   pricePerPlace   Boolean        @default(false) @map("price_per_place")
   deposit         Int?

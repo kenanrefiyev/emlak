@@ -357,6 +357,7 @@
     "metro": "Метро",
     "university": "Университет",
     "price": "Цена в месяц ({currency})",
+    "priceStay": "Цена за проживание ({currency})",
     "priceMin": "От",
     "priceMax": "До",
     "rooms": "Комнат",

@@ -357,6 +357,7 @@
     "metro": "Metro",
     "university": "Universitet",
     "price": "Aylıq qiymət ({currency})",
+    "priceStay": "Qalma qiyməti ({currency})",
     "priceMin": "Min",
     "priceMax": "Maks",
     "rooms": "Otaq sayı",
