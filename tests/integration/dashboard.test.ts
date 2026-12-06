@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { db } from "@/server/db";
 import { ServiceError } from "@/server/errors";
-import { addListingImage, createListing, moderateListing, parseListingInput, recordListingEvent, submitListing, type Actor } from "@/server/listings/service";
+import { addListingImage, copyListing, createListing, moderateListing, parseListingInput, recordListingEvent, submitListing, type Actor } from "@/server/listings/service";
 import { bulkListingOp, ownerInquiries, ownerListings, parseLeadFilter, parseListingFilter, statistics, updateLead } from "@/server/dashboard";
 import { createContactRequest, respondToContact } from "@/server/engagement";
 import { requestVerification, reviewVerification } from "@/server/agents";
 import { duplicateHints } from "@/server/listings/duplicates";
+import { lastListingTerms } from "@/server/listings/queries";
 
 const DOMAIN = "@dash.yuva.test";
 const contactCopy = { subject: "c", body: (n: string, l: string) => `${n} ${l}` };
@@ -106,6 +107,32 @@ describe("listing wizard data", () => {
     } catch (e) {
       expect((e as ServiceError).fieldErrors?.contactPhone).toBe("required");
     }
+  });
+
+  it("copies a listing into a new draft without photos, status or fees", async () => {
+    const source = await publish(landlord, admin, { title: "Kopyalanacaq elan — Yasamalda mənzil", rules: "Ev heyvanı olmaz." });
+    const { copiedId } = await copyListing(landlord, source);
+    const copy = await db.listing.findUniqueOrThrow({ where: { id: copiedId }, include: { translations: true, images: true } });
+    const orig = await db.listing.findUniqueOrThrow({ where: { id: source } });
+    expect(copy.ownerId).toBe(landlord.id);
+    expect(copy.status).toBe("DRAFT");
+    expect(copy.feeStatus).toBeNull();
+    expect(copy.images).toHaveLength(0);
+    expect(copy.monthlyRent).toBe(orig.monthlyRent);
+    expect(copy.districtId).toBe(orig.districtId);
+    expect(copy.translations).toHaveLength(1);
+    expect(copy.translations[0]!.title).toBe("Kopyalanacaq elan — Yasamalda mənzil");
+    expect(copy.translations[0]!.rules).toBe("Ev heyvanı olmaz.");
+    await expect(copyListing(realtor, source)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("offers the last listing's terms for the next one", async () => {
+    await createListing(landlord, parseListingInput(raw({ deposit: "300", paymentTerms: "Ayın 1-də", contactName: "Rəna Son" })));
+    const terms = await lastListingTerms(landlord.id);
+    expect(terms?.deposit).toBe(300);
+    expect(terms?.paymentTerms).toBe("Ayın 1-də");
+    expect(terms?.contactName).toBe("Rəna Son");
+    expect(await lastListingTerms(student.id)).toBeNull();
   });
 });
 

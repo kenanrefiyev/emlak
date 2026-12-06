@@ -69,6 +69,11 @@ export function ListingsBoard({ items, view, bulk, canFeature, vip }: { items: B
     const id = st.status === "ok" ? (st.data as { paymentId?: string } | undefined)?.paymentId : undefined;
     if (id) router.push(`/dashboard/payments/${id}`);
   };
+  // A copy is a fresh draft: open it right away so the owner adjusts it and adds photos.
+  const toCopy = (st: ActionState) => {
+    const id = st.status === "ok" ? (st.data as { copiedId?: string } | undefined)?.copiedId : undefined;
+    if (id) router.push(`/dashboard/listings/${id}/edit?step=basics&copied=1`);
+  };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState<BulkOp | null>(null);
   const [state, dispatch, pending] = useActionState(bulkListingAction, { status: "idle" } as ActionState);
@@ -140,6 +145,7 @@ export function ListingsBoard({ items, view, bulk, canFeature, vip }: { items: B
               />
             )
           ))}
+        <OpButton action={listingOpAction} id={l.id} op="copy" label={t("actions.copy")} confirm={t("actions.copyHint")} onDone={toCopy} />
         {ops.includes("archive") && <OpButton action={listingOpAction} id={l.id} op="archive" label={t("actions.deactivate")} confirm={t("confirm.archive")} />}
         {ops.includes("delete") && <OpButton action={listingOpAction} id={l.id} op="delete" label={t("actions.delete")} variant="danger" confirm={t("confirm.delete")} />}
       </div>

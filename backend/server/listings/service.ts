@@ -147,6 +147,50 @@ export async function createListing(actor: Actor, input: ListingInput) {
   return listing;
 }
 
+/** What a copy takes over from its source: the listing's content, never its status, payments or photos. */
+const COPY_FIELDS = [
+  "category", "propertyType", "rentalType", "rentalDays", "originalLocale", "currency", "monthlyRent", "pricePerPlace",
+  "deposit", "commissionType", "commissionValue", "utilitiesCost", "internetCost", "otherCosts", "otherCostsNote", "costSharers",
+  "districtId", "neighborhoodId", "metroStationId", "universityId", "addressPrivate", "addressPublic", "latitude", "longitude",
+  "rooms", "bathrooms", "areaSqm", "floor", "totalFloors", "residentsCount", "availableSpaces", "furnishing", "utilities",
+  "internet", "heating", "airConditioning", "genderPreference", "availableFrom", "minDurationMonths", "videoUrl",
+  "contactName", "contactPhone", "contactWhatsapp", "contactPreference",
+] as const satisfies readonly (keyof Prisma.ListingUncheckedCreateInput)[];
+
+/**
+ * "List another one like this": a new draft with the source's content and
+ * original text, for an owner with several similar homes. Photos are not
+ * copied (each home needs its own) and the copy is priced and moderated anew.
+ */
+export async function copyListing(actor: Actor, id: string) {
+  const owned = await loadOwned(actor, id);
+  if (owned.ownerId !== actor.id) throw new ServiceError("forbidden");
+  const draftCount = await db.listing.count({ where: { ownerId: actor.id, status: "DRAFT" } });
+  if (draftCount >= 10) throw new ServiceError("too_many_drafts");
+  const src = await db.listing.findUniqueOrThrow({
+    where: { id },
+    include: { translations: { where: { isOriginal: true } }, amenities: { select: { amenityId: true } } },
+  });
+  const original = src.translations[0];
+  const data = Object.fromEntries(COPY_FIELDS.map((k) => [k, src[k]])) as Pick<typeof src, (typeof COPY_FIELDS)[number]>;
+  const today = new Date(new Date().toISOString().slice(0, 10));
+  const created = await db.listing.create({
+    data: {
+      ...data,
+      // A past move-in date would be wrong on a fresh listing.
+      availableFrom: data.availableFrom && data.availableFrom > today ? data.availableFrom : today,
+      ownerId: actor.id,
+      status: "DRAFT",
+      translations: original
+        ? { create: { locale: original.locale, title: original.title, description: original.description, paymentTerms: original.paymentTerms, rules: original.rules, isOriginal: true } }
+        : undefined,
+      amenities: { create: src.amenities.map((a) => ({ amenityId: a.amenityId })) },
+    },
+    select: { id: true },
+  });
+  return { copiedId: created.id };
+}
+
 export async function updateListing(actor: Actor, id: string, input: ListingInput) {
   const current = await loadOwned(actor, id);
   const data = normalizeListingInput(input);

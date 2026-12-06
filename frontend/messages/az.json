@@ -1334,7 +1334,9 @@
       "feature": "VIP et",
       "deactivate": "Deaktiv et",
       "delete": "Sil",
-      "reconfirm": "Hələ boşdur"
+      "reconfirm": "Hələ boşdur",
+      "copy": "Kopyala",
+      "copyHint": "Bu elan əsasında yeni qaralama yarat"
     },
     "confirm": {
       "rented": "Elan «kirayə verilib» kimi işarələnsin? Axtarışdan çıxacaq, istəsəniz sonra yenidən yerləşdirə bilərsiniz.",
@@ -1381,21 +1383,15 @@
       "titleEdit": "Elanı redaktə et",
       "progress": "Addımlar",
       "steps": {
-        "basics": "Əsas məlumat",
-        "location": "Yerləşmə",
-        "details": "Mənzil",
-        "conditions": "Kirayə şərtləri",
+        "basics": "Əsas",
         "photos": "Şəkillər",
-        "contact": "Əlaqə",
+        "details": "Təfərrüatlar",
         "review": "Önizləmə və dərc"
       },
       "stepLead": {
-        "basics": "Kirayə növü, başlıq, təsvir və aylıq qiymət.",
-        "location": "Rayon və ərazi. Dəqiq ünvan heç vaxt ictimai göstərilmir.",
-        "details": "Otaqlar, mərtəbə, əşyalar və kimə uyğun olduğu.",
-        "conditions": "Depozit, kommunal xərclər, müddət və qaydalar.",
+        "basics": "Növ, yer, qiymət və otaqlar — elan üçün lazım olan hər şey bu səhifədədir. Başlıq özü yazılır.",
         "photos": "Aydın, işıqlı şəkillər. Birinci şəkil üz qabığıdır.",
-        "contact": "Sizinlə necə əlaqə saxlansın.",
+        "details": "Bu addımda hər şey istəyə bağlıdır və hazır dəyərlərlə doldurulub. Dəyişmək istədiyiniz bölməni açın.",
         "review": "Elanın necə görünəcəyini yoxlayın və göndərin."
       },
       "restored": "Saxlanmamış qaralamanız bərpa olundu.",
@@ -1433,7 +1429,7 @@
       "contactPhoneHint": "Format: 050 123 45 67. Telefon və ya WhatsApp seçsəniz tələb olunur.",
       "contactPreference": "Üstünlük verilən əlaqə",
       "contactWhatsapp": "Bu nömrə WhatsApp-da da var",
-      "createAndContinue": "Qaralamanı yarat və davam et",
+      "createAndContinue": "Yadda saxla və şəkillərə keç",
       "photoRules": "JPG, PNG, WebP və ya AVIF, ən çoxu 8 MB, ən azı 400×300 piksel. Şəkillərin metadatası (GPS daxil) silinir.",
       "checklist": "Göndərməzdən əvvəl",
       "check": {
@@ -1462,7 +1458,65 @@
       "costSharers": "Xərclər neçə nəfərə bölünür?",
       "costSharersHint": "Nəfərə düşən payı hesablamaq üçün. Məlum deyilsə boş saxlayın.",
       "currency": "Valyuta",
-      "currencyHint": "Elanın ölkəsinin valyutası avtomatik seçilir. Bütün məbləğlər bu valyutada saxlanılır."
+      "currencyHint": "Elanın ölkəsinin valyutası avtomatik seçilir. Bütün məbləğlər bu valyutada saxlanılır.",
+      "copiedNotice": "Kopya hazırdır. Fərqli olanları dəyişin və bu evin şəkillərini əlavə edin.",
+      "autoTitle": {
+        "ENTIRE_APARTMENT": "{rooms, plural, =0 {Kirayə mənzil} other {# otaqlı mənzil}}, {place}",
+        "FAMILY_APARTMENT": "{rooms, plural, =0 {Ailə üçün mənzil} other {Ailə üçün # otaqlı mənzil}}, {place}",
+        "PRIVATE_ROOM": "Kirayə ayrıca otaq, {place}",
+        "SHARED_APARTMENT": "Ortaq evdə yer, {place}",
+        "DORMITORY": "Yataqxanada yer, {place}"
+      },
+      "placeWithMetro": "{area}, {metro} m.",
+      "autoTitleHint": "Seçimlərinizdən avtomatik yazılır. İstəsəniz dəyişin.",
+      "autoTitleReset": "Avtomatik başlığı qaytar: «{title}»",
+      "titlePlaceholder": "Rayonu seçin — başlıq özü yazılacaq",
+      "descriptionChipsTitle": "Tez əlavə et:",
+      "descriptionChips": [
+        {
+          "label": "Təmirli",
+          "text": "Mənzil təmirli və təmizdir."
+        },
+        {
+          "label": "Əşyalı",
+          "text": "Lazım olan bütün mebel və məişət texnikası var."
+        },
+        {
+          "label": "Metroya yaxın",
+          "text": "Metroya piyada bir neçə dəqiqəlik yoldur."
+        },
+        {
+          "label": "Hər şey yaxındır",
+          "text": "Yaxınlıqda market, aptek və ictimai nəqliyyat var."
+        },
+        {
+          "label": "Tələbələr üçün",
+          "text": "Tələbələr üçün rahatdır, universitetlərə yol asandır."
+        },
+        {
+          "label": "Ailə üçün",
+          "text": "Ailə üçün uyğundur, məktəb və bağça yaxındır."
+        },
+        {
+          "label": "Kombi",
+          "text": "İstilik fərdi kombi ilədir."
+        },
+        {
+          "label": "Sakit bina",
+          "text": "Bina sakit və təhlükəsizdir."
+        }
+      ],
+      "descriptionCount": "{count} simvol (ən azı 40)",
+      "optional": "istəyə bağlı",
+      "sections": {
+        "place": "Dəqiq ünvan və xəritə",
+        "home": "Ev haqqında",
+        "money": "Depozit, kommunal və komissiya",
+        "stay": "Köçmə tarixi və müddət",
+        "contact": "Əlaqə",
+        "extra": "Qaydalar, video və elanın dili"
+      },
+      "skipToReview": "Önizləməyə keç"
     },
     "inquiries": {
       "leadLandlord": "Elanlarınıza gələn sorğular. Statusu və qeydləri yalnız siz görürsünüz.",

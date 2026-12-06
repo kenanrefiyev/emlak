@@ -563,3 +563,31 @@ export async function universitiesNear(l: { metroStation: PlaceRow; neighborhood
     .sort((a, b) => a.km - b.km)
     .slice(0, 4);
 }
+
+/**
+ * The terms an owner set on their most recent listing, to start the next one
+ * with: an owner or realtor usually rents on the same conditions every time.
+ * Only terms and contact details carry over, never the home's own facts.
+ */
+export async function lastListingTerms(ownerId: string) {
+  const last = await db.listing.findFirst({
+    where: { ownerId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      currency: true,
+      deposit: true,
+      commissionType: true,
+      commissionValue: true,
+      utilities: true,
+      minDurationMonths: true,
+      contactName: true,
+      contactPhone: true,
+      contactWhatsapp: true,
+      contactPreference: true,
+      translations: { where: { isOriginal: true }, select: { paymentTerms: true, rules: true } },
+    },
+  });
+  if (!last) return null;
+  const { translations, ...terms } = last;
+  return { ...terms, paymentTerms: translations[0]?.paymentTerms ?? "", rules: translations[0]?.rules ?? "" };
+}

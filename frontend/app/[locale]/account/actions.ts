@@ -13,6 +13,7 @@ import { db } from "@/server/db";
 import {
   archiveListing,
   confirmListingAvailability,
+  copyListing,
   deleteListing,
   markRented,
   renewListing,
@@ -125,6 +126,7 @@ const listingOps = {
   archive: archiveListing,
   renew: renewListing,
   delete: deleteListing,
+  copy: copyListing,
 } as const;
 
 /** Status changes from the dashboard. `op` comes from the submit button; ownership is checked in the service. */
@@ -139,7 +141,12 @@ export async function listingOpAction(_prev: ActionState, formData: FormData): P
     revalidatePath("/[locale]/dashboard", "layout");
     // Beyond the free allowance the listing waits for a payment; the client goes to its page.
     const paymentId = result && typeof result === "object" && "paymentRequired" in result && result.paymentRequired ? result.paymentId : undefined;
-    return { status: "ok", data: { op, requeued: Boolean(result && "requeued" in result && result.requeued), ...(paymentId ? { paymentId } : {}) } };
+    // A copy is a new draft: the client opens it in the editor.
+    const copiedId = result && typeof result === "object" && "copiedId" in result ? result.copiedId : undefined;
+    return {
+      status: "ok",
+      data: { op, requeued: Boolean(result && "requeued" in result && result.requeued), ...(paymentId ? { paymentId } : {}), ...(copiedId ? { copiedId } : {}) },
+    };
   } catch (err) {
     return failure(err);
   }

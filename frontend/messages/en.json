@@ -1334,7 +1334,9 @@
       "feature": "Make VIP",
       "deactivate": "Deactivate",
       "delete": "Delete",
-      "reconfirm": "Still available"
+      "reconfirm": "Still available",
+      "copy": "Duplicate",
+      "copyHint": "Start a new draft from this listing"
     },
     "confirm": {
       "rented": "Mark this listing as rented? It leaves search; you can relist it later.",
@@ -1382,21 +1384,15 @@
       "progress": "Steps",
       "steps": {
         "basics": "Basics",
-        "location": "Location",
-        "details": "Property",
-        "conditions": "Rental terms",
         "photos": "Photos",
-        "contact": "Contact",
+        "details": "Details",
         "review": "Preview & publish"
       },
       "stepLead": {
-        "basics": "Rental type, title, description and monthly price.",
-        "location": "District and area. The exact address is never shown publicly.",
-        "details": "Rooms, floor, furniture and who it suits.",
-        "conditions": "Deposit, utilities, duration and house rules.",
-        "photos": "Clear, bright photos. The first photo is the cover.",
-        "contact": "How people should reach you.",
-        "review": "Check how the listing will look and submit it."
+        "basics": "Type, place, price and rooms — everything a listing needs is on this page. The title writes itself.",
+        "photos": "Clear, bright photos. The first one is the cover.",
+        "details": "Everything here is optional and already filled with sensible defaults. Open a section to change it.",
+        "review": "Check how your listing will look, then submit it."
       },
       "restored": "Your unsaved draft was restored.",
       "discardDraft": "Discard and start over",
@@ -1433,7 +1429,7 @@
       "contactPhoneHint": "Format: 050 123 45 67. Required if you choose phone or WhatsApp.",
       "contactPreference": "Preferred contact method",
       "contactWhatsapp": "This number is also on WhatsApp",
-      "createAndContinue": "Create draft and continue",
+      "createAndContinue": "Save and add photos",
       "photoRules": "JPG, PNG, WebP or AVIF, up to 8 MB, at least 400×300 px. Photo metadata (including GPS) is removed.",
       "checklist": "Before you submit",
       "check": {
@@ -1462,7 +1458,65 @@
       "costSharers": "How many people share these costs?",
       "costSharersHint": "Used for the per-person estimate. Leave empty if unknown.",
       "currency": "Currency",
-      "currencyHint": "Defaults to the currency of the listing's country. All amounts are stored in this currency."
+      "currencyHint": "Defaults to the currency of the listing's country. All amounts are stored in this currency.",
+      "copiedNotice": "Copy ready. Change what differs and add photos of this home.",
+      "autoTitle": {
+        "ENTIRE_APARTMENT": "{rooms, plural, =0 {Flat to rent} other {#-room flat}}, {place}",
+        "FAMILY_APARTMENT": "{rooms, plural, =0 {Family flat} other {#-room family flat}}, {place}",
+        "PRIVATE_ROOM": "Private room to rent, {place}",
+        "SHARED_APARTMENT": "Room in a shared flat, {place}",
+        "DORMITORY": "Dorm place, {place}"
+      },
+      "placeWithMetro": "{area}, near {metro} metro",
+      "autoTitleHint": "Written from your choices. Change it if you like.",
+      "autoTitleReset": "Use the automatic title: “{title}”",
+      "titlePlaceholder": "Pick the district — the title will write itself",
+      "descriptionChipsTitle": "Quick add:",
+      "descriptionChips": [
+        {
+          "label": "Renovated",
+          "text": "The flat is renovated and clean."
+        },
+        {
+          "label": "Furnished",
+          "text": "All the furniture and appliances you need are there."
+        },
+        {
+          "label": "Near metro",
+          "text": "A few minutes' walk to the metro."
+        },
+        {
+          "label": "Shops nearby",
+          "text": "Shops, a pharmacy and public transport are close by."
+        },
+        {
+          "label": "For students",
+          "text": "Good for students, with an easy trip to the universities."
+        },
+        {
+          "label": "For families",
+          "text": "Suits a family, with a school and kindergarten nearby."
+        },
+        {
+          "label": "Own boiler",
+          "text": "Heating comes from its own boiler."
+        },
+        {
+          "label": "Quiet building",
+          "text": "The building is quiet and safe."
+        }
+      ],
+      "descriptionCount": "{count} characters (at least 40)",
+      "optional": "optional",
+      "sections": {
+        "place": "Exact address and map",
+        "home": "About the home",
+        "money": "Deposit, utilities and commission",
+        "stay": "Move-in date and term",
+        "contact": "Contact",
+        "extra": "Rules, video and listing language"
+      },
+      "skipToReview": "Go to preview"
     },
     "inquiries": {
       "leadLandlord": "Inquiries about your listings. Only you see the stage and notes.",

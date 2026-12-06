@@ -8,6 +8,7 @@ import { getSettings } from "@/server/settings";
 import { db } from "@/server/db";
 import { isoDay } from "@/lib/format";
 import { ListingWizard } from "@/components/dashboard/listing-wizard";
+import { lastListingTerms } from "@/server/listings/queries";
 
 export default async function NewListingPage({ params }: { params: Promise<{ locale: AppLocale }> }) {
   const { locale } = await params;
@@ -15,7 +16,7 @@ export default async function NewListingPage({ params }: { params: Promise<{ loc
   const user = await requireUser(locale, `/${locale}/dashboard/listings/new`);
   // New listings start in the visitor's selected market.
   const market = await getCurrentCountry();
-  const [t, options, settings, account, currencies, countries] = await Promise.all([
+  const [t, options, settings, account, currencies, countries, last] = await Promise.all([
     getTranslations({ locale, namespace: "dashboard" }),
     // Every market's places: the owner picks the country in the form.
     getLocationOptions(locale, "id"),
@@ -23,6 +24,7 @@ export default async function NewListingPage({ params }: { params: Promise<{ loc
     db.user.findUnique({ where: { id: user.id }, select: { phone: true, agentProfile: { select: { businessPhone: true } } } }),
     displayCurrencies(),
     countryChoices(locale),
+    lastListingTerms(user.id),
   ]);
   const isAgent = user.role === "AGENT";
   return (
@@ -43,16 +45,16 @@ export default async function NewListingPage({ params }: { params: Promise<{ loc
           rentalDays: null,
           title: "",
           description: "",
-          paymentTerms: "",
-          rules: "",
+          paymentTerms: last?.paymentTerms ?? "",
+          rules: last?.rules ?? "",
           originalLocale: locale,
           // The market's currency by default; the owner can pick another market's.
-          currency: market.currency,
+          currency: last && currencies.includes(last.currency) ? last.currency : market.currency,
           monthlyRent: "",
           pricePerPlace: true,
-          deposit: null,
-          commissionType: isAgent ? "PERCENT" : "NONE",
-          commissionValue: null,
+          deposit: last?.deposit ?? null,
+          commissionType: last?.commissionType ?? (isAgent ? "PERCENT" : "NONE"),
+          commissionValue: last?.commissionValue ?? null,
           utilitiesCost: null,
           internetCost: null,
           otherCosts: null,
@@ -72,19 +74,20 @@ export default async function NewListingPage({ params }: { params: Promise<{ loc
           residentsCount: null,
           availableSpaces: 1,
           furnishing: "FURNISHED",
-          utilities: "NOT_INCLUDED",
+          utilities: last?.utilities ?? "NOT_INCLUDED",
           internet: true,
           heating: "CENTRAL",
           airConditioning: false,
           genderPreference: "ANY",
           availableFrom: isoDay(new Date()),
-          minDurationMonths: 6,
+          minDurationMonths: last?.minDurationMonths ?? 6,
           videoUrl: null,
           amenityIds: [],
-          contactName: user.name,
-          contactPhone: (isAgent ? account?.agentProfile?.businessPhone : null) ?? account?.phone ?? null,
-          contactWhatsapp: false,
-          contactPreference: "IN_APP",
+          // Contact details as on the last listing, else from the profile.
+          contactName: last?.contactName ?? user.name,
+          contactPhone: last?.contactPhone ?? (isAgent ? account?.agentProfile?.businessPhone : null) ?? account?.phone ?? null,
+          contactWhatsapp: last?.contactWhatsapp ?? false,
+          contactPreference: last?.contactPreference ?? "IN_APP",
         }}
       />
     </div>

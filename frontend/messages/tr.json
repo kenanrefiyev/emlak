@@ -1334,7 +1334,9 @@
       "feature": "VIP yap",
       "deactivate": "Pasifleştir",
       "delete": "Sil",
-      "reconfirm": "Hâlâ müsait"
+      "reconfirm": "Hâlâ müsait",
+      "copy": "Kopyala",
+      "copyHint": "Bu ilandan yeni taslak oluştur"
     },
     "confirm": {
       "rented": "İlan kiralandı olarak işaretlensin mi? Aramadan kalkar; daha sonra yeniden yayınlayabilirsiniz.",
@@ -1382,20 +1384,14 @@
       "progress": "Adımlar",
       "steps": {
         "basics": "Temel bilgiler",
-        "location": "Konum",
-        "details": "Mülk",
-        "conditions": "Kira koşulları",
         "photos": "Fotoğraflar",
-        "contact": "İletişim",
+        "details": "Ayrıntılar",
         "review": "Önizleme ve yayın"
       },
       "stepLead": {
-        "basics": "Kiralama türü, başlık, açıklama ve aylık fiyat.",
-        "location": "İlçe ve semt. Tam adres asla herkese gösterilmez.",
-        "details": "Odalar, kat, eşyalar ve kime uygun olduğu.",
-        "conditions": "Depozito, faturalar, süre ve kurallar.",
-        "photos": "Net, aydınlık fotoğraflar. İlk fotoğraf kapaktır.",
-        "contact": "Size nasıl ulaşılacağı.",
+        "basics": "Tür, konum, fiyat ve odalar — ilan için gereken her şey bu sayfada. Başlık kendiliğinden yazılır.",
+        "photos": "Net, aydınlık fotoğraflar. İlk fotoğraf kapak olur.",
+        "details": "Bu adımdaki her şey isteğe bağlıdır ve hazır değerlerle doldurulmuştur. Değiştirmek istediğiniz bölümü açın.",
         "review": "İlanın nasıl görüneceğini kontrol edin ve gönderin."
       },
       "restored": "Kaydedilmemiş taslağınız geri yüklendi.",
@@ -1433,7 +1429,7 @@
       "contactPhoneHint": "Biçim: 050 123 45 67. Telefon veya WhatsApp seçerseniz gereklidir.",
       "contactPreference": "Tercih edilen iletişim",
       "contactWhatsapp": "Bu numara WhatsApp'ta da var",
-      "createAndContinue": "Taslağı oluştur ve devam et",
+      "createAndContinue": "Kaydet ve fotoğraflara geç",
       "photoRules": "JPG, PNG, WebP veya AVIF, en fazla 8 MB, en az 400×300 piksel. Fotoğraf meta verileri (GPS dahil) silinir.",
       "checklist": "Göndermeden önce",
       "check": {
@@ -1462,7 +1458,65 @@
       "costSharers": "Giderler kaç kişiye bölünüyor?",
       "costSharersHint": "Kişi başı payı hesaplamak için. Bilinmiyorsa boş bırakın.",
       "currency": "Para birimi",
-      "currencyHint": "İlanın ülkesinin para birimi otomatik seçilir. Tüm tutarlar bu para biriminde saklanır."
+      "currencyHint": "İlanın ülkesinin para birimi otomatik seçilir. Tüm tutarlar bu para biriminde saklanır.",
+      "copiedNotice": "Kopya hazır. Farklı olanları değiştirin ve bu evin fotoğraflarını ekleyin.",
+      "autoTitle": {
+        "ENTIRE_APARTMENT": "{rooms, plural, =0 {Kiralık daire} other {Kiralık # odalı daire}}, {place}",
+        "FAMILY_APARTMENT": "{rooms, plural, =0 {Aileye uygun daire} other {Aileye uygun # odalı daire}}, {place}",
+        "PRIVATE_ROOM": "Kiralık ayrı oda, {place}",
+        "SHARED_APARTMENT": "Paylaşımlı evde yer, {place}",
+        "DORMITORY": "Yurtta yer, {place}"
+      },
+      "placeWithMetro": "{area}, {metro} metrosu",
+      "autoTitleHint": "Seçimlerinizden otomatik yazılır. İsterseniz değiştirin.",
+      "autoTitleReset": "Otomatik başlığa dön: «{title}»",
+      "titlePlaceholder": "Bölgeyi seçin — başlık kendiliğinden yazılacak",
+      "descriptionChipsTitle": "Hızlı ekle:",
+      "descriptionChips": [
+        {
+          "label": "Bakımlı",
+          "text": "Daire bakımlı ve temizdir."
+        },
+        {
+          "label": "Eşyalı",
+          "text": "Gerekli tüm mobilya ve beyaz eşya mevcuttur."
+        },
+        {
+          "label": "Metroya yakın",
+          "text": "Metroya yürüyerek birkaç dakika."
+        },
+        {
+          "label": "Her şey yakın",
+          "text": "Yakında market, eczane ve toplu taşıma var."
+        },
+        {
+          "label": "Öğrencilere",
+          "text": "Öğrenciler için uygundur, üniversitelere ulaşım kolaydır."
+        },
+        {
+          "label": "Aileye",
+          "text": "Aileye uygundur, okul ve kreş yakındır."
+        },
+        {
+          "label": "Kombi",
+          "text": "Isınma bireysel kombi iledir."
+        },
+        {
+          "label": "Sakin bina",
+          "text": "Bina sakin ve güvenlidir."
+        }
+      ],
+      "descriptionCount": "{count} karakter (en az 40)",
+      "optional": "isteğe bağlı",
+      "sections": {
+        "place": "Tam adres ve harita",
+        "home": "Ev hakkında",
+        "money": "Depozito, faturalar ve komisyon",
+        "stay": "Taşınma tarihi ve süre",
+        "contact": "İletişim",
+        "extra": "Kurallar, video ve ilan dili"
+      },
+      "skipToReview": "Önizlemeye geç"
     },
     "inquiries": {
       "leadLandlord": "İlanlarınıza gelen talepler. Aşamayı ve notları yalnızca siz görürsünüz.",

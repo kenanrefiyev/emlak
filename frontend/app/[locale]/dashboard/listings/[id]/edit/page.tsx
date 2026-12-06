@@ -13,9 +13,9 @@ import { displayCurrencies } from "@/server/money";
 import { countryChoices } from "@/server/countries";
 import { ListingStatusBadge } from "@/components/dashboard/lead-badge";
 import { publicationQuote } from "@/server/billing";
+import { wizardStep } from "@/components/dashboard/wizard-steps";
 
-const STEPS = ["basics", "location", "details", "conditions", "photos", "contact", "review"] as const;
-type Props = { params: Promise<{ locale: AppLocale; id: string }>; searchParams: Promise<{ step?: string; created?: string }> };
+type Props = { params: Promise<{ locale: AppLocale; id: string }>; searchParams: Promise<{ step?: string; created?: string; copied?: string }> };
 
 export default async function EditListingPage({ params, searchParams }: Props) {
   const { locale, id } = await params;
@@ -34,7 +34,7 @@ export default async function EditListingPage({ params, searchParams }: Props) {
   // Another user's listing looks exactly like a missing one.
   if (!listing || (listing.ownerId !== user.id && user.role !== "ADMIN")) notFound();
   const sp = await searchParams;
-  const step = (STEPS as readonly string[]).includes(sp.step ?? "") ? (sp.step as (typeof STEPS)[number]) : "basics";
+  const step = wizardStep(sp.step);
   const [t, options, settings, currencies, countries] = await Promise.all([
     getTranslations({ locale, namespace: "dashboard" }),
     getLocationOptions(locale, "id"),
@@ -62,6 +62,7 @@ export default async function EditListingPage({ params, searchParams }: Props) {
         defaultCountry={listing.district.city.country.code}
         initialStep={step}
         justCreated={sp.created === "1"}
+        justCopied={sp.copied === "1"}
         status={status}
         canSubmit={canSubmit}
         feeQuote={feeQuote}

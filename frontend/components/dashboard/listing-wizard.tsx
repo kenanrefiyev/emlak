@@ -37,6 +37,7 @@ import { locales, type AppLocale } from "@/i18n/routing";
 import { amountScale, currencySymbol, formatMoney } from "@/lib/money";
 import type { ActionState } from "@/server/errors";
 import type { PublicationQuote } from "@/server/billing";
+import { WIZARD_STEPS, type WizardStep } from "@/components/dashboard/wizard-steps";
 
 export interface WizardValues {
   category: ListingCategory;
@@ -96,60 +97,33 @@ interface Img {
   height: number;
 }
 
-const STEPS = ["basics", "location", "details", "conditions", "photos", "contact", "review"] as const;
-type StepKey = (typeof STEPS)[number];
-const FORM_STEPS: StepKey[] = ["basics", "location", "details", "conditions", "contact"];
+const STEPS = WIZARD_STEPS;
+type StepKey = WizardStep;
+const FORM_STEPS: StepKey[] = ["basics", "details"];
 
-/** Which step owns a server-side field error. */
-const FIELD_STEP: Record<string, StepKey> = {
-  category: "basics",
-  rentalType: "basics",
-  rentalDays: "basics",
-  propertyType: "basics",
-  title: "basics",
-  description: "basics",
-  originalLocale: "basics",
-  currency: "basics",
-  monthlyRent: "basics",
-  pricePerPlace: "basics",
-  districtId: "location",
-  neighborhoodId: "location",
-  metroStationId: "location",
-  universityId: "location",
-  addressPublic: "location",
-  addressPrivate: "location",
-  rooms: "details",
-  bathrooms: "details",
-  areaSqm: "details",
-  floor: "details",
-  totalFloors: "details",
-  residentsCount: "details",
-  availableSpaces: "details",
-  furnishing: "details",
-  heating: "details",
-  internet: "details",
-  airConditioning: "details",
-  amenityIds: "details",
-  genderPreference: "details",
-  deposit: "conditions",
-  commissionType: "conditions",
-  commissionValue: "conditions",
-  utilities: "conditions",
-  utilitiesCost: "conditions",
-  internetCost: "conditions",
-  otherCosts: "conditions",
-  otherCostsNote: "conditions",
-  costSharers: "conditions",
-  minDurationMonths: "conditions",
-  availableFrom: "conditions",
-  paymentTerms: "conditions",
-  rules: "conditions",
-  videoUrl: "conditions",
-  contactName: "contact",
-  contactPhone: "contact",
-  contactWhatsapp: "contact",
-  contactPreference: "contact",
-};
+/** Which step owns a server-side field error; fields not listed live on "details". */
+const BASICS_FIELDS = new Set([
+  "category",
+  "rentalType",
+  "rentalDays",
+  "title",
+  "description",
+  "currency",
+  "monthlyRent",
+  "pricePerPlace",
+  "districtId",
+  "neighborhoodId",
+  "metroStationId",
+  "universityId",
+  "addressPublic",
+  "addressPrivate",
+  "rooms",
+  "residentsCount",
+  "availableSpaces",
+]);
+/** Realtors set commission on the first step: it is part of every agency listing's price. */
+const stepOfField = (field: string, isAgent: boolean): StepKey =>
+  BASICS_FIELDS.has(field) || (isAgent && (field === "commissionType" || field === "commissionValue")) ? "basics" : "details";
 
 const DRAFT_KEY = "yuva:new-listing";
 
@@ -182,7 +156,7 @@ function subscribeStorage(cb: () => void) {
 }
 
 /** Jumps to the first step that has a server-side field error. */
-function ErrorJumper({ onJump }: { onJump: (step: StepKey) => void }) {
+function ErrorJumper({ onJump, isAgent }: { onJump: (step: StepKey) => void; isAgent: boolean }) {
   const { state } = useFormState();
   const last = useRef<ActionState | null>(null);
   useEffect(() => {
@@ -190,11 +164,10 @@ function ErrorJumper({ onJump }: { onJump: (step: StepKey) => void }) {
     last.current = state;
     if (state.status !== "error" || !state.fieldErrors) return;
     const steps = Object.keys(state.fieldErrors)
-      .map((f) => FIELD_STEP[f])
-      .filter((s): s is StepKey => Boolean(s))
+      .map((f) => stepOfField(f, isAgent))
       .sort((a, b) => STEPS.indexOf(a) - STEPS.indexOf(b));
     if (steps[0]) onJump(steps[0]);
-  }, [state, onJump]);
+  }, [state, onJump, isAgent]);
   return null;
 }
 
@@ -211,6 +184,7 @@ export function ListingWizard({
   isAgent,
   translations,
   justCreated,
+  justCopied,
   currencies,
   countries,
   defaultCountry,
@@ -228,6 +202,8 @@ export function ListingWizard({
   isAgent: boolean;
   translations?: { locale: string; title: string; description: string; paymentTerms: string | null }[];
   justCreated?: boolean;
+  /** Opened right after "copy listing": the owner checks what differs and adds photos. */
+  justCopied?: boolean;
   /** Currencies a listing may be priced in (those of the active markets). */
   currencies: string[];
   /** Markets the listing can be in; `options` holds the places of all of them. */
@@ -298,7 +274,15 @@ export function ListingWizard({
   const [commission, setCommission] = useState(values.commissionType);
   const [contactPref, setContactPref] = useState(values.contactPreference);
   const [missing, setMissing] = useState<string[]>([]);
-  const [savedMsg, setSavedMsg] = useState<string | null>(justCreated ? t("createdNotice") : null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(justCreated ? t("createdNotice") : justCopied ? t("copiedNotice") : null);
+  // Title follows the choices until the owner types their own.
+  const [title, setTitle] = useState(values.title);
+  const [titleTouched, setTitleTouched] = useState(values.title.trim() !== "");
+  const [desc, setDesc] = useState(values.description);
+  const [rooms, setRooms] = useState(values.rooms === null ? "" : String(values.rooms));
+  // Optional sections start closed; a validation error opens them all so nothing is hidden.
+  const [openAll, setOpenAll] = useState(false);
+  const [placeOpen, setPlaceOpen] = useState(false);
   const [restored, setRestored] = useState(false);
   const [snapshot, setSnapshot] = useState<Record<string, string> | null>(null);
   const [photoCount, setPhotoCount] = useState(images.length);
@@ -310,7 +294,8 @@ export function ListingWizard({
   const n = (x: number | null | "") => (x === null || x === "" ? "" : String(x));
   const form = () => document.getElementById(formId) as HTMLFormElement | null;
   const idx = STEPS.indexOf(step);
-  const locked = (s: StepKey) => isNew && STEPS.indexOf(s) > STEPS.indexOf("conditions");
+  // A new listing has no id until the first step is saved, so later steps wait for it.
+  const locked = (s: StepKey) => isNew && s !== "basics";
 
   // Keep the URL in sync so a refresh or shared link lands on the same step.
   useEffect(() => {
@@ -347,6 +332,12 @@ export function ListingWizard({
     if (str("rentalType")) setRental(str("rentalType"));
     if (str("rentalDays")) setDays(Number(str("rentalDays")) || 1);
     if (str("monthlyRent")) setPriceInput(str("monthlyRent"));
+    if (str("title")) {
+      setTitle(str("title"));
+      setTitleTouched(true);
+    }
+    setDesc(str("description"));
+    setRooms(str("rooms"));
     if (str("country")) setCountry(str("country"));
     setCity(str("city"));
     setDistrict(str("districtId"));
@@ -404,23 +395,22 @@ export function ListingWizard({
     const num = (k: string) => Number(v(k));
     const miss: string[] = [];
     if (s === "basics") {
-      if (v("title").length < 10) miss.push(lf("title"));
-      if (v("description").length < 40) miss.push(lf("description"));
       const [lo, hi] = short ? [SHORT_PRICE_MIN, SHORT_PRICE_MAX] : [30, 20000];
       if (!v("monthlyRent") || num("monthlyRent") < lo * scale || num("monthlyRent") > hi * scale) miss.push(short ? mk("wizard.stayPrice", sym) : lf("monthlyRent", sym));
-    }
-    if (s === "location" && !v("districtId")) miss.push(lf("district"));
-    if (s === "details") {
+      if (!v("districtId")) miss.push(lf("district"));
       if (whole && !v("rooms")) miss.push(lf("rooms"));
-      if (shared && !v("availableSpaces")) miss.push(lf("availableSpaces"));
+      if (shared && !v("availableSpaces")) miss.push(t("maxOccupancy"));
       if (shared && category !== "DORMITORY" && !v("residentsCount")) miss.push(lf("residentsCount"));
+      if (isAgent && v("commissionType") !== "NONE" && !v("commissionValue")) miss.push(lf("commissionValue"));
+      if (v("title").length < 10) miss.push(lf("title"));
+      if (v("description").length < 40) miss.push(lf("description"));
     }
-    if (s === "conditions") {
-      if (!v("availableFrom")) miss.push(lf("availableFrom"));
+    if (s === "details") {
+      if (!v("availableFrom")) miss.push(t("moveIn"));
       if (!short && !v("minDurationMonths")) miss.push(lf("minDurationMonths"));
-      if (v("commissionType") !== "NONE" && !v("commissionValue")) miss.push(lf("commissionValue"));
+      if (!isAgent && v("commissionType") !== "NONE" && !v("commissionValue")) miss.push(lf("commissionValue"));
+      if ((v("contactPreference") !== "IN_APP" || fd.get("contactWhatsapp")) && !v("contactPhone")) miss.push(t("contactPhone"));
     }
-    if (s === "contact" && (v("contactPreference") !== "IN_APP" || fd.get("contactWhatsapp")) && !v("contactPhone")) miss.push(t("contactPhone"));
     return miss;
   };
 
@@ -428,11 +418,12 @@ export function ListingWizard({
     const miss = validateStep(step);
     setMissing(miss);
     if (miss.length) {
+      setOpenAll(true);
       stepRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     const nextStep = STEPS[idx + 1]!;
-    if (FORM_STEPS.includes(step) && (!isNew || step === "conditions")) {
+    if (FORM_STEPS.includes(step)) {
       // Save on the way forward; on a new listing the first save creates the draft.
       intent.current = "next";
       form()?.requestSubmit();
@@ -481,11 +472,30 @@ export function ListingWizard({
     [center, options.universities],
   );
   const mapPoints = useMemo(() => [], []);
+
+  // ── automatic title from the choices made so far ──
+  const areaLabel = options.neighborhoods.find((o) => o.value === neighborhood)?.label ?? districtOf(district)?.label;
+  const metroLabel = options.metros.find((o) => o.value === metro)?.label;
+  const place = areaLabel ? (metroLabel ? t("placeWithMetro", { area: areaLabel, metro: metroLabel }) : areaLabel) : "";
+  const autoTitle = place ? t(`autoTitle.${category}`, { rooms: whole ? Number(rooms) || 0 : 0, place }).slice(0, 120) : "";
+  const titleValue = titleTouched ? title : autoTitle;
+  // Ready-made sentences the owner can tap instead of typing a description from scratch.
+  const chips = t.raw("descriptionChips") as { label: string; text: string }[];
+  const addChip = (text: string) => {
+    setDesc((prev) => (prev.includes(text) ? prev : prev.trim() ? `${prev.trim()} ${text}` : text));
+    requestAnimationFrame(persist);
+  };
   const mapLabels = useMemo(() => ({ thisListing: t("mapThis"), approxArea: t("mapApprox"), open: "" }), [t]);
 
   const num = (name: keyof WizardValues, label: string, opts: { min?: number; max?: number; required?: boolean; hint?: string } = {}) => (
     <Field name={name} label={label} required={opts.required} hint={opts.hint}>
       {(p) => <input {...p} type="number" inputMode="numeric" min={opts.min} max={opts.max} defaultValue={n(values[name] as number | null)} className="field" />}
+    </Field>
+  );
+  // Rooms feed the automatic title, so the field is controlled; it sits on the first step for whole homes.
+  const roomsField = (required: boolean) => (
+    <Field name="rooms" label={lf("rooms")} required={required}>
+      {(p) => <input {...p} type="number" inputMode="numeric" min={1} max={20} value={rooms} onChange={(ev) => setRooms(ev.target.value)} className="field" />}
     </Field>
   );
   const enumSel = (name: keyof WizardValues, label: string, list: readonly string[], ns: string) => (
@@ -584,19 +594,20 @@ export function ListingWizard({
         )}
       </div>
 
-      <ActionForm
-        id={formId}
-        action={saveListingAction}
-        onSuccess={onSaved}
-        className={FORM_STEPS.includes(step) ? "mt-6" : "hidden"}
-      >
+      <ActionForm id={formId} action={saveListingAction} onSuccess={onSaved} className={FORM_STEPS.includes(step) ? "mt-6" : "hidden"}>
         <div onInput={persist} onChange={persist}>
           <input type="hidden" name="locale" value={locale} />
           {listingId && <input type="hidden" name="id" value={listingId} />}
-          <ErrorJumper onJump={(s) => go(s)} />
+          <ErrorJumper
+            isAgent={isAgent}
+            onJump={(s) => {
+              setOpenAll(true);
+              go(s);
+            }}
+          />
           <FormError className="mb-6" />
 
-          {/* 1 — basics */}
+          {/* 1 — basics: everything a listing needs, so the draft exists after one screen */}
           <div {...panel("basics")} className="space-y-8">
             <fieldset>
               <legend className="label">{mk("rental.label")}</legend>
@@ -625,7 +636,10 @@ export function ListingWizard({
               <legend className="label">{t("arrangement")}</legend>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {LISTING_CATEGORIES.map((k) => (
-                  <label key={k} className="flex cursor-pointer flex-col gap-1 rounded-2xl border border-line-strong p-4 transition-colors hover:border-ink has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand">
+                  <label
+                    key={k}
+                    className="flex cursor-pointer flex-col gap-1 rounded-2xl border border-line-strong p-4 transition-colors hover:border-ink has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand"
+                  >
                     <span className="flex items-center gap-2.5 font-semibold">
                       <input type="radio" name="category" value={k} checked={category === k} onChange={() => setCategory(k)} className="size-4 accent-brand" />
                       {cat(k)}
@@ -635,100 +649,6 @@ export function ListingWizard({
                 ))}
               </div>
             </fieldset>
-            <fieldset>
-              <legend className="label">{t("propertyType")}</legend>
-              <div className="flex flex-wrap gap-2">
-                {PROPERTY_TYPES.map((k) => (
-                  <label key={k} className="chip cursor-pointer has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand">
-                    <input type="radio" name="propertyType" value={k} defaultChecked={values.propertyType === k} className="sr-only" />
-                    {t(`propertyTypes.${k}`)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <Field name="title" label={lf("title")} hint={lf("titleHint")} required>
-              {(p) => <input {...p} defaultValue={values.title} maxLength={120} className="field" />}
-            </Field>
-            <Field name="description" label={lf("description")} hint={lf("descriptionHint")} required>
-              {(p) => <textarea {...p} defaultValue={values.description} rows={7} maxLength={5000} className="field" />}
-            </Field>
-            {short && (
-              <fieldset>
-                <legend className="label">{mk("wizard.daysLabel")}</legend>
-                <div className="flex flex-wrap gap-2">
-                  {SHORT_TERM_DAYS.map((d) => (
-                    <label key={d} className="chip min-w-24 cursor-pointer justify-center !border-line-strong has-[:checked]:!border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand">
-                      <input type="radio" name="rentalDays" value={d} checked={days === d} onChange={() => setDays(d)} className="sr-only" />
-                      {mk("rental.days", { count: d })}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-            <div className={grid}>
-              <Field name="monthlyRent" label={short ? mk("wizard.stayPrice", sym) : mk("wizard.monthly", sym)} hint={short ? mk("wizard.stayPriceHint") : undefined} required>
-                {(p) => (
-                  <input
-                    {...p}
-                    type="number"
-                    inputMode="numeric"
-                    min={(short ? SHORT_PRICE_MIN : 30) * scale}
-                    max={(short ? SHORT_PRICE_MAX : 20000) * scale}
-                    value={priceInput}
-                    onChange={(ev) => setPriceInput(ev.target.value)}
-                    className="field"
-                  />
-                )}
-              </Field>
-              <Field name="currency" label={t("currency")} hint={t("currencyHint")} required>
-                {(p) => (
-                  <select
-                    {...p}
-                    value={currency}
-                    onChange={(ev) => {
-                      setCurrency(ev.target.value);
-                      setCurrencyChosen(true);
-                    }}
-                    className="field"
-                  >
-                    {currencies.map((code) => (
-                      <option key={code} value={code}>
-                        {currencySymbol(code)} {code}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-              <Field name="originalLocale" label={lf("language")}>
-                {(p) => (
-                  <select {...p} defaultValue={values.originalLocale} className="field">
-                    {locales.map((l) => (
-                      <option key={l} value={l}>
-                        {langs(l)}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-              {short && (
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-mist px-4 py-3 sm:col-span-2" aria-live="polite">
-                  <CalendarClock className="size-5 shrink-0 text-brand" aria-hidden />
-                  <span className="text-sm text-ink-2">{mk("rental.SHORT_TERM")}</span>
-                  <strong className="t-price ml-auto text-lg">
-                    {mk("wizard.summary", { count: days, price: priceInput ? formatMoney(Number(priceInput), currency, locale as AppLocale) : "—" })}
-                  </strong>
-                </p>
-              )}
-              {category === "SHARED_APARTMENT" && (
-                <div className="sm:col-span-2">
-                  <CheckboxField name="pricePerPlace" label={lf("pricePerPlace")} hint={lf("pricePerPlaceHint")} defaultChecked={values.pricePerPlace} />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* 2 — location */}
-          <div {...panel("location")} className="space-y-6">
             <div className={grid}>
               <Field name="country" label={lf("country")} required>
                 {(p) => (
@@ -817,150 +737,336 @@ export function ListingWizard({
                   )}
                 </Field>
               )}
-              <Field name="addressPublic" label={lf("addressPublic")} hint={lf("addressPublicHint")}>
-                {(p) => <input {...p} defaultValue={values.addressPublic ?? ""} maxLength={160} className="field" />}
-              </Field>
-              <Field name="addressPrivate" label={lf("addressPrivate")} hint={lf("addressPrivateHint")}>
-                {(p) => <input {...p} defaultValue={values.addressPrivate ?? ""} maxLength={200} className="field" autoComplete="off" />}
-              </Field>
             </div>
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_14rem]">
-              <div>
-                <p className="label flex items-center gap-1.5">
-                  <MapPin className="size-4" aria-hidden /> {t("mapTitle")}
-                </p>
-                {district ? (
-                  step === "location" && <NearbyMap center={center} points={mapPoints} labels={mapLabels} />
-                ) : (
-                  <p className="rounded-2xl bg-mist px-4 py-10 text-center text-sm text-ink-2">{t("mapPick")}</p>
-                )}
-                <p className="hint mt-2">{t("mapNote")}</p>
+            {(whole || shared) && (
+              <div className={grid}>
+                {whole && roomsField(true)}
+                {shared && num("availableSpaces", t("maxOccupancy"), { min: 1, max: 30, required: true, hint: t("maxOccupancyHint") })}
+                {shared && num("residentsCount", lf("residentsCount"), { min: 0, max: 30, required: category !== "DORMITORY" })}
               </div>
-              <div>
-                <p className="label">{t("nearestUnis")}</p>
-                {district ? (
-                  <ul className="space-y-2 text-sm">
-                    {nearestUnis.map((u) => (
-                      <li key={u.slug} className="flex justify-between gap-3 rounded-lg bg-mist px-3 py-2">
-                        <span className="font-medium">{u.label}</span>
-                        <span className="text-ink-2 tabular-nums">≈ {u.km < 1 ? "<1" : u.km.toFixed(1)} km</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-ink-2">—</p>
-                )}
-                <p className="hint mt-2">{t("distanceNote")}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* 3 — details */}
-          <div {...panel("details")} className="space-y-8">
-            <div className={grid}>
-              {num("rooms", lf("rooms"), { min: 1, max: 20, required: whole })}
-              {category !== "DORMITORY" && num("bathrooms", lf("bathrooms"), { min: 0, max: 10 })}
-              {category !== "DORMITORY" && num("areaSqm", lf("areaSqm"), { min: 8, max: 1000 })}
-              {num("floor", lf("floor"), { min: -2, max: 60 })}
-              {num("totalFloors", lf("totalFloors"), { min: 1, max: 60 })}
-              {shared && num("residentsCount", lf("residentsCount"), { min: 0, max: 30, required: category !== "DORMITORY" })}
-              {shared && num("availableSpaces", t("maxOccupancy"), { min: 1, max: 30, required: true, hint: t("maxOccupancyHint") })}
-              {enumSel("furnishing", lf("furnishing"), FURNISHING, "furnishing")}
-              {enumSel("heating", lf("heating"), HEATING, "heating")}
-              {shared ? enumSel("genderPreference", t("tenantPreference"), GENDER_PREFS, "gender") : <input type="hidden" name="genderPreference" value="ANY" />}
-              <div className="space-y-1 self-end sm:col-span-2">
-                <CheckboxField name="internet" label={lf("internet")} defaultChecked={values.internet} />
-                <CheckboxField name="airConditioning" label={lf("airConditioning")} defaultChecked={values.airConditioning} />
-              </div>
-            </div>
-            <fieldset>
-              <legend className="label">{lf("amenities")}</legend>
-              <div className="flex flex-wrap gap-2">
-                {options.amenities.map((a) => (
-                  <label key={a.value} className="chip cursor-pointer has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand">
-                    <input type="checkbox" name="amenityIds" value={a.value} defaultChecked={values.amenityIds.includes(a.value)} className="sr-only" />
-                    <AmenityIcon name={a.icon} className="size-4" />
-                    {a.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </div>
-
-          {/* 4 — conditions */}
-          <div {...panel("conditions")} className={grid}>
-            {num("deposit", t("depositAzn", sym), { min: 0, max: 50000 * scale, hint: t("depositHint") })}
-            {enumSel("utilities", t("utilitiesIncluded"), UTILITIES, "utilities")}
-            <Field name="commissionType" label={lf("commissionType")} hint={isAgent ? t("commissionHintAgent") : undefined}>
-              {(p) => (
-                <select {...p} value={commission} onChange={(ev) => setCommission(ev.target.value)} className="field">
-                  {COMMISSION_TYPES.map((k) => (
-                    <option key={k} value={k}>
-                      {e(`commission.${k}`)}
-                    </option>
+            )}
+            {short && (
+              <fieldset>
+                <legend className="label">{mk("wizard.daysLabel")}</legend>
+                <div className="flex flex-wrap gap-2">
+                  {SHORT_TERM_DAYS.map((d) => (
+                    <label
+                      key={d}
+                      className="chip min-w-24 cursor-pointer justify-center !border-line-strong has-[:checked]:!border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand"
+                    >
+                      <input type="radio" name="rentalDays" value={d} checked={days === d} onChange={() => setDays(d)} className="sr-only" />
+                      {mk("rental.days", { count: d })}
+                    </label>
                   ))}
-                </select>
-              )}
-            </Field>
-            {commission !== "NONE" ? num("commissionValue", lf("commissionValue"), { min: 0, max: commission === "PERCENT" ? 100 : 50000 * scale, required: true }) : <span className="hidden sm:block" />}
-            {short && <p className="rounded-xl bg-mist px-4 py-3 text-sm text-ink-2 sm:col-span-2">{mk("wizard.shortCostsNote")}</p>}
-            <fieldset hidden={short} className="grid gap-5 rounded-xl bg-mist p-4 sm:col-span-2 sm:grid-cols-2">
-              <legend className="sr-only">{t("costsTitle")}</legend>
-              <div className="sm:col-span-2">
-                <p className="font-semibold">{t("costsTitle")}</p>
-                <p className="hint mt-1">{t("costsLead")}</p>
-              </div>
-              {num("utilitiesCost", t("utilitiesCost", sym), { min: 0, max: 5000 * scale, hint: t("utilitiesCostHint") })}
-              {num("internetCost", t("internetCost", sym), { min: 0, max: 1000 * scale })}
-              {num("otherCosts", t("otherCosts", sym), { min: 0, max: 5000 * scale })}
-              <Field name="otherCostsNote" label={t("otherCostsNote")}>
-                {(p) => <input {...p} defaultValue={values.otherCostsNote ?? ""} maxLength={200} placeholder={t("otherCostsNotePlaceholder")} className="field" />}
-              </Field>
-              {num("costSharers", t("costSharers"), { min: 1, max: 30, hint: t("costSharersHint") })}
-            </fieldset>
-            <Field name="availableFrom" label={t("moveIn")} required>
-              {(p) => <input {...p} type="date" defaultValue={values.availableFrom} className="field" />}
-            </Field>
-            {short ? <input type="hidden" name="minDurationMonths" value="1" /> : num("minDurationMonths", lf("minDurationMonths"), { min: 1, max: 36, required: true })}
-            <Field name="paymentTerms" label={lf("paymentTerms")} hint={lf("paymentTermsHint")} className="sm:col-span-2">
-              {(p) => <input {...p} defaultValue={values.paymentTerms} maxLength={500} className="field" />}
-            </Field>
-            <Field name="rules" label={t("rules")} hint={t("rulesHint")} className="sm:col-span-2">
-              {(p) => <textarea {...p} defaultValue={values.rules} rows={4} maxLength={1000} className="field" />}
-            </Field>
-            <Field name="videoUrl" label={lf("videoUrl")} hint={lf("videoUrlHint")} className="sm:col-span-2">
-              {(p) => <input {...p} type="url" inputMode="url" defaultValue={values.videoUrl ?? ""} placeholder="https://www.youtube.com/watch?v=…" className="field" />}
-            </Field>
-          </div>
-
-          {/* 6 — contact */}
-          <div {...panel("contact")} className="space-y-6">
-            <div className="flex gap-3 rounded-xl bg-mist px-4 py-3 text-sm text-ink-2">
-              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
-              <p>{isAgent ? t("privacyAgent") : t("privacyLandlord")}</p>
-            </div>
+                </div>
+              </fieldset>
+            )}
             <div className={grid}>
-              <Field name="contactName" label={t("contactName")} hint={t("contactNameHint")}>
-                {(p) => <input {...p} defaultValue={values.contactName ?? ""} maxLength={80} autoComplete="name" className="field" />}
-              </Field>
-              <Field name="contactPhone" label={t("contactPhone")} hint={t("contactPhoneHint")}>
-                {(p) => <input {...p} type="tel" defaultValue={values.contactPhone ?? ""} autoComplete="tel" className="field" />}
-              </Field>
-              <Field name="contactPreference" label={t("contactPreference")}>
+              <Field name="monthlyRent" label={short ? mk("wizard.stayPrice", sym) : mk("wizard.monthly", sym)} hint={short ? mk("wizard.stayPriceHint") : undefined} required>
                 {(p) => (
-                  <select {...p} value={contactPref} onChange={(ev) => setContactPref(ev.target.value)} className="field">
-                    {CONTACT_PREFS.map((k) => (
-                      <option key={k} value={k}>
-                        {e(`contactPref.${k}`)}
+                  <input
+                    {...p}
+                    type="number"
+                    inputMode="numeric"
+                    min={(short ? SHORT_PRICE_MIN : 30) * scale}
+                    max={(short ? SHORT_PRICE_MAX : 20000) * scale}
+                    value={priceInput}
+                    onChange={(ev) => setPriceInput(ev.target.value)}
+                    className="field"
+                  />
+                )}
+              </Field>
+              <Field name="currency" label={t("currency")} hint={t("currencyHint")} required>
+                {(p) => (
+                  <select
+                    {...p}
+                    value={currency}
+                    onChange={(ev) => {
+                      setCurrency(ev.target.value);
+                      setCurrencyChosen(true);
+                    }}
+                    className="field"
+                  >
+                    {currencies.map((code) => (
+                      <option key={code} value={code}>
+                        {currencySymbol(code)} {code}
                       </option>
                     ))}
                   </select>
                 )}
               </Field>
-              <div className="self-end">
-                <CheckboxField name="contactWhatsapp" label={t("contactWhatsapp")} defaultChecked={values.contactWhatsapp} />
-              </div>
+              {short && (
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-mist px-4 py-3 sm:col-span-2" aria-live="polite">
+                  <CalendarClock className="size-5 shrink-0 text-brand" aria-hidden />
+                  <span className="text-sm text-ink-2">{mk("rental.SHORT_TERM")}</span>
+                  <strong className="t-price ml-auto text-lg">
+                    {mk("wizard.summary", { count: days, price: priceInput ? formatMoney(Number(priceInput), currency, locale as AppLocale) : "—" })}
+                  </strong>
+                </p>
+              )}
+              {category === "SHARED_APARTMENT" && (
+                <div className="sm:col-span-2">
+                  <CheckboxField name="pricePerPlace" label={lf("pricePerPlace")} hint={lf("pricePerPlaceHint")} defaultChecked={values.pricePerPlace} />
+                </div>
+              )}
+              {isAgent && (
+                <>
+                  <Field name="commissionType" label={lf("commissionType")} hint={isAgent ? t("commissionHintAgent") : undefined}>
+                    {(p) => (
+                      <select {...p} value={commission} onChange={(ev) => setCommission(ev.target.value)} className="field">
+                        {COMMISSION_TYPES.map((k) => (
+                          <option key={k} value={k}>
+                            {e(`commission.${k}`)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                  {commission !== "NONE" ? num("commissionValue", lf("commissionValue"), { min: 0, max: commission === "PERCENT" ? 100 : 50000 * scale, required: true }) : null}
+                </>
+              )}
             </div>
+            <Field name="title" label={lf("title")} hint={titleTouched ? lf("titleHint") : t("autoTitleHint")} required>
+              {(p) => (
+                <div>
+                  <input
+                    {...p}
+                    value={titleValue}
+                    onChange={(ev) => {
+                      setTitle(ev.target.value);
+                      setTitleTouched(true);
+                    }}
+                    maxLength={120}
+                    placeholder={t("titlePlaceholder")}
+                    className="field"
+                  />
+                  {titleTouched && autoTitle && title !== autoTitle && (
+                    <button type="button" className="mt-1.5 text-sm font-semibold text-brand hover:underline" onClick={() => setTitleTouched(false)}>
+                      {t("autoTitleReset", { title: autoTitle })}
+                    </button>
+                  )}
+                </div>
+              )}
+            </Field>
+            <Field name="description" label={lf("description")} hint={lf("descriptionHint")} required>
+              {(p) => (
+                <div>
+                  <textarea {...p} value={desc} onChange={(ev) => setDesc(ev.target.value)} rows={6} maxLength={5000} className="field" />
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-ink-2">{t("descriptionChipsTitle")}</span>
+                    {chips.map((ch) => (
+                      <button
+                        key={ch.label}
+                        type="button"
+                        onClick={() => addChip(ch.text)}
+                        disabled={desc.includes(ch.text)}
+                        className="chip cursor-pointer disabled:cursor-default disabled:opacity-50"
+                      >
+                        + {ch.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className={`hint mt-1.5 tabular-nums ${desc.trim().length >= 40 ? "text-ok" : ""}`} aria-live="polite">
+                    {t("descriptionCount", { count: desc.trim().length })}
+                  </p>
+                </div>
+              )}
+            </Field>
+            <details className="group rounded-2xl border border-line" open={openAll || undefined} onToggle={(ev) => setPlaceOpen(ev.currentTarget.open)}>
+              <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 font-semibold">
+                <span className="flex items-center gap-2">
+                  <MapPin className="size-4" aria-hidden /> {t("sections.place")}
+                </span>
+                <span className="text-sm font-normal text-ink-2">{t("optional")}</span>
+              </summary>
+              <div className="space-y-6 border-t border-line p-4">
+                <div className={grid}>
+                  <Field name="addressPublic" label={lf("addressPublic")} hint={lf("addressPublicHint")}>
+                    {(p) => <input {...p} defaultValue={values.addressPublic ?? ""} maxLength={160} className="field" />}
+                  </Field>
+                  <Field name="addressPrivate" label={lf("addressPrivate")} hint={lf("addressPrivateHint")}>
+                    {(p) => <input {...p} defaultValue={values.addressPrivate ?? ""} maxLength={200} className="field" autoComplete="off" />}
+                  </Field>
+                </div>
+                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_14rem]">
+                  <div>
+                    <p className="label flex items-center gap-1.5">
+                      <MapPin className="size-4" aria-hidden /> {t("mapTitle")}
+                    </p>
+                    {district ? (
+                      step === "basics" && placeOpen && <NearbyMap center={center} points={mapPoints} labels={mapLabels} />
+                    ) : (
+                      <p className="rounded-2xl bg-mist px-4 py-10 text-center text-sm text-ink-2">{t("mapPick")}</p>
+                    )}
+                    <p className="hint mt-2">{t("mapNote")}</p>
+                  </div>
+                  <div>
+                    <p className="label">{t("nearestUnis")}</p>
+                    {district ? (
+                      <ul className="space-y-2 text-sm">
+                        {nearestUnis.map((u) => (
+                          <li key={u.slug} className="flex justify-between gap-3 rounded-lg bg-mist px-3 py-2">
+                            <span className="font-medium">{u.label}</span>
+                            <span className="text-ink-2 tabular-nums">≈ {u.km < 1 ? "<1" : u.km.toFixed(1)} km</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm text-ink-2">—</p>
+                    )}
+                    <p className="hint mt-2">{t("distanceNote")}</p>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          {/* 3 — details: optional, prefilled with defaults or the owner's last listing */}
+          <div {...panel("details")} className="space-y-4">
+            <Section title={t("sections.home")} open={openAll}>
+              <fieldset>
+                <legend className="label">{t("propertyType")}</legend>
+                <div className="flex flex-wrap gap-2">
+                  {PROPERTY_TYPES.map((k) => (
+                    <label
+                      key={k}
+                      className="chip cursor-pointer has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand"
+                    >
+                      <input type="radio" name="propertyType" value={k} defaultChecked={values.propertyType === k} className="sr-only" />
+                      {t(`propertyTypes.${k}`)}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className={grid}>
+                {!whole && roomsField(false)}
+                {category !== "DORMITORY" && num("bathrooms", lf("bathrooms"), { min: 0, max: 10 })}
+                {category !== "DORMITORY" && num("areaSqm", lf("areaSqm"), { min: 8, max: 1000 })}
+                {num("floor", lf("floor"), { min: -2, max: 60 })}
+                {num("totalFloors", lf("totalFloors"), { min: 1, max: 60 })}
+                {enumSel("furnishing", lf("furnishing"), FURNISHING, "furnishing")}
+                {enumSel("heating", lf("heating"), HEATING, "heating")}
+                {shared ? enumSel("genderPreference", t("tenantPreference"), GENDER_PREFS, "gender") : <input type="hidden" name="genderPreference" value="ANY" />}
+                <div className="space-y-1 self-end sm:col-span-2">
+                  <CheckboxField name="internet" label={lf("internet")} defaultChecked={values.internet} />
+                  <CheckboxField name="airConditioning" label={lf("airConditioning")} defaultChecked={values.airConditioning} />
+                </div>
+              </div>
+              <fieldset>
+                <legend className="label">{lf("amenities")}</legend>
+                <div className="flex flex-wrap gap-2">
+                  {options.amenities.map((a) => (
+                    <label
+                      key={a.value}
+                      className="chip cursor-pointer has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand"
+                    >
+                      <input type="checkbox" name="amenityIds" value={a.value} defaultChecked={values.amenityIds.includes(a.value)} className="sr-only" />
+                      <AmenityIcon name={a.icon} className="size-4" />
+                      {a.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </Section>
+            <Section title={t("sections.money")} open={openAll}>
+              <div className={grid}>
+                {num("deposit", t("depositAzn", sym), { min: 0, max: 50000 * scale, hint: t("depositHint") })}
+                {enumSel("utilities", t("utilitiesIncluded"), UTILITIES, "utilities")}
+                {!isAgent && (
+                  <>
+                    <Field name="commissionType" label={lf("commissionType")} hint={isAgent ? t("commissionHintAgent") : undefined}>
+                      {(p) => (
+                        <select {...p} value={commission} onChange={(ev) => setCommission(ev.target.value)} className="field">
+                          {COMMISSION_TYPES.map((k) => (
+                            <option key={k} value={k}>
+                              {e(`commission.${k}`)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </Field>
+                    {commission !== "NONE" ? num("commissionValue", lf("commissionValue"), { min: 0, max: commission === "PERCENT" ? 100 : 50000 * scale, required: true }) : null}
+                  </>
+                )}
+                {short && <p className="rounded-xl bg-mist px-4 py-3 text-sm text-ink-2 sm:col-span-2">{mk("wizard.shortCostsNote")}</p>}
+                <fieldset hidden={short} className="grid gap-5 rounded-xl bg-mist p-4 sm:col-span-2 sm:grid-cols-2">
+                  <legend className="sr-only">{t("costsTitle")}</legend>
+                  <div className="sm:col-span-2">
+                    <p className="font-semibold">{t("costsTitle")}</p>
+                    <p className="hint mt-1">{t("costsLead")}</p>
+                  </div>
+                  {num("utilitiesCost", t("utilitiesCost", sym), { min: 0, max: 5000 * scale, hint: t("utilitiesCostHint") })}
+                  {num("internetCost", t("internetCost", sym), { min: 0, max: 1000 * scale })}
+                  {num("otherCosts", t("otherCosts", sym), { min: 0, max: 5000 * scale })}
+                  <Field name="otherCostsNote" label={t("otherCostsNote")}>
+                    {(p) => <input {...p} defaultValue={values.otherCostsNote ?? ""} maxLength={200} placeholder={t("otherCostsNotePlaceholder")} className="field" />}
+                  </Field>
+                  {num("costSharers", t("costSharers"), { min: 1, max: 30, hint: t("costSharersHint") })}
+                </fieldset>
+                <Field name="paymentTerms" label={lf("paymentTerms")} hint={lf("paymentTermsHint")} className="sm:col-span-2">
+                  {(p) => <input {...p} defaultValue={values.paymentTerms} maxLength={500} className="field" />}
+                </Field>
+              </div>
+            </Section>
+            <Section title={t("sections.stay")} open={openAll}>
+              <div className={grid}>
+                <Field name="availableFrom" label={t("moveIn")} required>
+                  {(p) => <input {...p} type="date" defaultValue={values.availableFrom} className="field" />}
+                </Field>
+                {short ? <input type="hidden" name="minDurationMonths" value="1" /> : num("minDurationMonths", lf("minDurationMonths"), { min: 1, max: 36, required: true })}
+              </div>
+            </Section>
+            <Section title={t("sections.contact")} open={openAll}>
+              <div className="space-y-6">
+                <div className="flex gap-3 rounded-xl bg-mist px-4 py-3 text-sm text-ink-2">
+                  <ShieldCheck className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+                  <p>{isAgent ? t("privacyAgent") : t("privacyLandlord")}</p>
+                </div>
+                <div className={grid}>
+                  <Field name="contactName" label={t("contactName")} hint={t("contactNameHint")}>
+                    {(p) => <input {...p} defaultValue={values.contactName ?? ""} maxLength={80} autoComplete="name" className="field" />}
+                  </Field>
+                  <Field name="contactPhone" label={t("contactPhone")} hint={t("contactPhoneHint")}>
+                    {(p) => <input {...p} type="tel" defaultValue={values.contactPhone ?? ""} autoComplete="tel" className="field" />}
+                  </Field>
+                  <Field name="contactPreference" label={t("contactPreference")}>
+                    {(p) => (
+                      <select {...p} value={contactPref} onChange={(ev) => setContactPref(ev.target.value)} className="field">
+                        {CONTACT_PREFS.map((k) => (
+                          <option key={k} value={k}>
+                            {e(`contactPref.${k}`)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                  <div className="self-end">
+                    <CheckboxField name="contactWhatsapp" label={t("contactWhatsapp")} defaultChecked={values.contactWhatsapp} />
+                  </div>
+                </div>
+              </div>
+            </Section>
+            <Section title={t("sections.extra")} open={openAll}>
+              <div className={grid}>
+                <Field name="rules" label={t("rules")} hint={t("rulesHint")} className="sm:col-span-2">
+                  {(p) => <textarea {...p} defaultValue={values.rules} rows={4} maxLength={1000} className="field" />}
+                </Field>
+                <Field name="videoUrl" label={lf("videoUrl")} hint={lf("videoUrlHint")} className="sm:col-span-2">
+                  {(p) => <input {...p} type="url" inputMode="url" defaultValue={values.videoUrl ?? ""} placeholder="https://www.youtube.com/watch?v=…" className="field" />}
+                </Field>
+                <Field name="originalLocale" label={lf("language")} className="sm:col-span-2">
+                  {(p) => (
+                    <select {...p} defaultValue={values.originalLocale} className="field">
+                      {locales.map((l) => (
+                        <option key={l} value={l}>
+                          {langs(l)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
+              </div>
+            </Section>
           </div>
 
           <div className="sticky bottom-0 z-10 -mx-4 mt-10 flex flex-wrap items-center gap-3 border-t border-line bg-paper/95 px-4 py-4 backdrop-blur-sm sm:mx-0 sm:px-0">
@@ -972,7 +1078,7 @@ export function ListingWizard({
             )}
             <SubmitButton className="btn btn-outline">{isNew ? lf("saveDraft") : lf("saveChanges")}</SubmitButton>
             <button type="button" className="btn btn-primary ml-auto" onClick={next}>
-              {isNew && step === "conditions" ? t("createAndContinue") : c("next")}
+              {isNew && step === "basics" ? t("createAndContinue") : c("next")}
               <ChevronRight className="size-4" aria-hidden />
             </button>
             {savedMsg && (
@@ -995,11 +1101,15 @@ export function ListingWizard({
           <PhotoManager listingId={listingId} initial={images} onChange={setPhotoCount} />
           <p className="hint mt-3">{t("photoRules")}</p>
           <div className="mt-10 flex flex-wrap gap-3 border-t border-line pt-4">
-            <button type="button" className="btn btn-outline" onClick={() => go("conditions")}>
+            <button type="button" className="btn btn-outline" onClick={() => go("basics")}>
               <ChevronLeft className="size-4" aria-hidden />
               {c("back")}
             </button>
-            <button type="button" className="btn btn-primary ml-auto" onClick={() => go("contact")}>
+            {/* Details are optional: the owner may go straight to the preview. */}
+            <button type="button" className="btn btn-outline ml-auto" onClick={() => go("review")}>
+              {t("skipToReview")}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => go("details")}>
               {c("next")}
               <ChevronRight className="size-4" aria-hidden />
             </button>
@@ -1123,7 +1233,7 @@ export function ListingWizard({
           )}
 
           <div className="flex border-t border-line pt-4">
-            <button type="button" className="btn btn-outline" onClick={() => go("contact")}>
+            <button type="button" className="btn btn-outline" onClick={() => go("details")}>
               <ChevronLeft className="size-4" aria-hidden />
               {c("back")}
             </button>
@@ -1131,6 +1241,23 @@ export function ListingWizard({
         </section>
       )}
     </div>
+  );
+}
+
+/** A closed-by-default group of optional fields on the details step. */
+function Section({ title, open, children }: { title: string; open: boolean; children: React.ReactNode }) {
+  const t = useTranslations("dashboard.wizard");
+  return (
+    <details className="group rounded-2xl border border-line" open={open || undefined}>
+      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 font-semibold">
+        <span className="flex items-center gap-2">
+          <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+          {title}
+        </span>
+        <span className="text-sm font-normal text-ink-2">{t("optional")}</span>
+      </summary>
+      <div className="space-y-6 border-t border-line p-4">{children}</div>
+    </details>
   );
 }
 
